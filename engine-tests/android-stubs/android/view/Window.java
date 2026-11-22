@@ -1,0 +1,1 @@
+package android.view; public class Window {private final View decor=new View(new android.content.Context());public View getDecorView(){return decor;}public void setStatusBarColor(int c){}public void setNavigationBarColor(int c){}public void setSoftInputMode(int mode){} }

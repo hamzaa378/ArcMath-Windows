@@ -1,0 +1,9 @@
+ArcMath Studio v4.21.20 source test evidence — current turn
+Source: v4.21.19 development tree with Windows UTF-8 verification repair; user-reported v4.21.19 native APK build success.
+NEW NUMERICAL: PASS 4077 V42120AdvancedDepthTest assertions (CAS rational integration, geometry rules, adaptive sampling, worksheet stats/regression, failure/rollback).
+NEW ANDROID-STUB UI: PASS 26 V42120AdvancedUiTest assertions.
+INHERITED NUMERICAL: PASS V42119AdvancedDepthTest 4874; V42118AdvancedDiagnosticsTest 1477; V42117FiveLabsTest 13761; V42116AdvancedIntegrationTest 1053; V42115ExactCasGeometryTest 906; V42113IntegratedAdvancedCoreTest 174.
+INHERITED ANDROID-STUB UI: PASS V42119AdvancedUiTest 20; V42118AdvancedUiTest 15; V42117FiveLabsUiTest 41; V42116SurfaceUiTest 13; V42113IntegratedUiTest 23.
+Java source compilation: PASS OpenJDK javac 21, --release 17 and UTF-8, Android API signature stubs.
+This evidence is from Linux JVM source tests, NOT Gradle native compilation and NOT a real-device interaction measurement.
+Original physical-mode source integrity checker, release-specific manifest verification and fresh-ZIP checks are release gates run separately.

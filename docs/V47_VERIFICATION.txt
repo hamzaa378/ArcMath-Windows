@@ -1,0 +1,30 @@
+NovaCalc v4.7 verification evidence (2026-11-06)
+
+Project config inspected:
+  minSdk 26; targetSdk 35; compileSdk 35; versionName 4.7.0
+  Java source compatibility 17
+
+Java engine suite: PASS
+  Includes 34 V47SexagesimalAndLegendsTest assertions
+  Inherited v4.5 single AST evaluator proof: PASS
+  Inherited v4.6 CW Solver regression: PASS
+
+UI source tests against Android API stubs: PASS
+  3,649 UI-path assertions / 3,598 production onKey replays
+  467 V44 physical UI regression assertions
+  53 V45 MathIO/LineIO assertions
+  49 V46 ES STAT and CW Solver assertions
+  46 V47 circular-menu / HOME navigation assertions
+  46 V47 DMS/legends production UI assertions
+
+Geometry: PASS
+  ES portrait 46 keys; CW portrait 41 keys
+  ES landscape 46 keys; CW landscape 44 keys
+  No clipping/overlapping virtual key rectangles
+
+Static release scripts: PASS
+  check_no_legacy_parser, check_ui_flow, check_v30_integration,
+  check_v31_display, and all other check_*.py validations
+
+NOT RUN: native Android SDK build, emulator, device screenshot comparison
+NOT CLAIMED: build-verified APK, pixel-exact original calculator parity

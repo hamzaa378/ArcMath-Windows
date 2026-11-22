@@ -1,0 +1,39 @@
+ArcMath Studio Android v4.21.12 - Source regression evidence
+Date: 2026-11-16
+Host: Linux container / Java --release 17 compilation (not Android SDK native build).
+
+1. bash scripts/test_v42112_focus.sh --with-inherited
+   PASS: 319 v4.21.9 graph recipe assertions
+   PASS: 226 v4.21.10 Analysis Lab assertions
+   PASS: 3,127 v4.21.11 math workbench assertions
+   PASS: inherited v4.21.11 UI and physical-mode gates
+   PASS: 3,085 new v4.21.12 numerical assertions before 7 final hardening checks
+   PASS: 55 v4.21.12 Advanced UI/isolation assertions
+
+2. bash scripts/test_enhanced_crash_safety.sh
+   PASS: 50 Enhanced graph engine assertions
+   PASS: 35 Base-N edge assertions
+   PASS: 39 curve geometry assertions
+   PASS: 41 graph dispatcher assertions
+   PASS: 32 menu crash probes
+   PASS: 10,960 randomized raw production key-dispatch actions
+   PASS: 417 real Canvas, ES legends and CW HOME-to-Base-N assertions
+   PASS: 1,412 Base-N conversion and recovery assertions
+   PASS: 22 curved plot UI assertions
+   PASS: 26 commercial held-review assertions
+   PASS: 30 extra curve trace assertions
+   Note: The injected renderer IllegalStateException printed during the Canvas test is expected
+   and the test passes after verifying the diagnostic fallback.
+
+3. bash scripts/test_v42112_focus.sh (after 7 additional regression assertions)
+   PASS: 3,092 v4.21.12 numerical assertions
+   PASS: Android production-source compilation against minimal Java API stubs
+   PASS: 55 Advanced-only UI/geometry touch and isolation assertions
+   PASS: 6 protected original physical-mode source hashes unchanged
+
+4. NOT RUN in this environment:
+   Native Android SDK Platform 36 Gradle assembleDebug
+   Android device/emulator testing, touch accuracy, soft keyboard, screen orientation
+   Complete multi-year historical engine/UI regression suite
+
+The v4.21.9 native APK was reported working by the user, not revalidated here.

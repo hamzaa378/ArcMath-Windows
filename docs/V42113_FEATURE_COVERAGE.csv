@@ -1,0 +1,14 @@
+Domain,Feature,Current source status,Native Android test,Remaining limitation
+Integrated UI,Two-column Advanced workspace and shared models,Implemented,Not run,Needs on-device UX/rotation/accessibility validation
+Cross-lab archive,AWS1 full project checksum and atomic import,Implemented,Not run,No project catalog/cloud or multi-level project undo
+Results,Recent twelve output shelf,Implemented,Not run,In-memory only
+CAS,Univariate degree-12 exact polynomial operations/GCD/definite integration,Implemented,Not run,Not a general-purpose multivariate CAS
+CAS,Elementary symbolic differentiation,Inherited supported subset,Not run,Unrestricted symbolic integration absent
+Geometry,Derived midpoint/centroid/line intersection,Inherited implemented,Not run,No general constraint solver
+Geometry,Dependent translate/rotate/segment point/foot/reflection,Implemented,Not run,No auto-solving of geometric constraints
+Geometry,Zoom/pan/fit/grid snapping,Implemented,Not run,No multitouch pinch
+Programming,Built-in bounded loops/conditionals/plot/table,Inherited implemented,Not run,No arbitrary modules/files/network or unbounded loops
+Programming,One-argument user-defined mathematical functions,Implemented,Not run,No functions with multiple arguments or recursion
+Worksheet,64x12 live graph/geometry formulas and scatter export,Inherited implemented,Not run,No unrestricted spreadsheet function set
+Worksheet,Atomic TSV paste / fill-down / 24-step undo-redo,Implemented,Not run,Undo not persisted to disk
+Physical profiles,Manufacturer-fidelity mode source hash preservation,Verified source hashes,Not run,Manual hardware artwork acceptance pending

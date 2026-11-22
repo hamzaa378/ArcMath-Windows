@@ -1,0 +1,14 @@
+Area,Feature,Implementation,Limitation
+3D,Tap nearest mesh sample,Implemented,No full ray/surface intersection
+3D,Exact XY probe and slopes,Implemented,Finite-difference slopes approximate
+3D,Camera plus expression persistent projects,Implemented,Three local device slots
+3D,Shaded solids or implicit surfaces,Not implemented,Wireframe z=f(x;y) only
+CAS,All distinct real roots of univariate polynomial degree <=12,Implemented numeric,Ill-conditioned polynomials need caution
+CAS,Exact repeated factor reduction,Implemented,Exact coefficients bounded
+CAS,Arbitrary complex and symbolic polynomial solutions,Not implemented,General CAS incomplete
+Geometry,Moving-circle constrained point,Implemented,Fixed-angle constraint
+Geometry,Dependent parallel and perpendicular vectors,Implemented,Not general constraint solver
+Geometry,AGG1 through AGG4 loading,Implemented,Local storage only
+Worksheet,Two-way graph edit and resample,Implemented,Explicit action replaces sheet data
+Worksheet,Trace from live numeric cell,Implemented,Trace x clamped to visible window
+Physical modes,Original mode source protection,Verified byte-identical,Device fidelity audits still pending

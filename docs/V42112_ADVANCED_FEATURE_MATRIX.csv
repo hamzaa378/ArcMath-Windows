@@ -1,0 +1,18 @@
+Area,Feature,Implementation,Verified,Limitations
+CAS,Exact polynomial simplify and expand,Yes,JVM assertions,Degree <=12 univariate rational coefficients
+CAS,Exact polynomial differentiation and integration,Yes,JVM assertions,No general transcendental integration
+CAS,Elementary chain/product/quotient differentiation,Yes,JVM and finite differences,Radians and real-domain expressions only
+CAS,General multivariate CAS and arbitrary integration,No,No,Future major work
+Geometry,Draggable named point/segment/circle,Yes,UI stubs + math tests,Android physical-device gesture test pending
+Geometry,Midpoint centroid intersection dependencies,Yes,JVM and rollback tests,Transform construction snapshots
+Geometry,Constraint solver advanced snap and pinch zoom,No,No,Future major work
+Programming,let print assert if else for scripts,Yes,JVM assertions,Bounded offline interpreter
+Programming,Plot generation and XY CSV table output,Yes,JVM assertions and source UI compile,Real APK acceptance pending
+Programming,User functions and external libraries,No,No,Future major work
+Linked notebook,Graph function dependent cell formulas,Yes,JVM assertions,Max 64 rows by 12 columns
+Linked notebook,Geometry dependent cell formulas,Yes,JVM assertions,Dependent geometry point names must exist
+Linked notebook,Interactive touch grid and formula editing,Yes,UI stub tests,Android phone acceptance pending
+Linked notebook,Script XY import and scatter publication,Yes,JVM assertions,Imports numerical XY only
+Linked notebook,Full spreadsheet product and chart designer,No,No,Future major work
+Physical fidelity,Four modes preserved,Yes,6 source hashes and selected regression,Full hardware visual acceptance outstanding
+Build,Native Android v4.21.12 APK,Not performed,No,User Windows Android SDK build required

@@ -1,0 +1,38 @@
+ArcMath Studio v4.21.24 — source verification on 2026-11-20
+
+NEW:
+PASS: 1013 Phase Portrait numeric/RK4/stability/CSV/memory/worksheet assertions
+PASS: 23 Android-stub Canvas/touch/UI route/input copy guards and profile isolation assertions
+
+SELECTED INHERITED NUMERICAL (each passed):
+V42123GraphMathTest: 208
+V42122EngineeringTest: 3510
+V42121ProgressiveTest: 333
+V42121OnlineReferenceTest: 4 (documentation constants, not physical comparison)
+V42120AdvancedDepthTest: 4077
+V42119AdvancedDepthTest: 4874
+V42118AdvancedDiagnosticsTest: 1477
+V42117FiveLabsTest: 13761
+V42116AdvancedIntegrationTest: 1053
+V42115ExactCasGeometryTest: 906
+V42113IntegratedAdvancedCoreTest: 174
+
+SELECTED INHERITED UI (each passed):
+V42123AdvancedUiTest: 46
+V42122AdvancedUiTest: 16
+V42121AdvancedUiTest: 17
+V42120AdvancedUiTest: 26
+V42119AdvancedUiTest: 20
+V42118AdvancedUiTest: 15
+V42117FiveLabsUiTest: 41
+V42116SurfaceUiTest: 13
+V42113IntegratedUiTest: 23
+
+PASS: 6 historical physical key/engine file hashes byte-identical to v4.21.8.1.
+PASS: Advanced-only guards and no physical mode enhancement.
+PASS: full Android Java source compiled against the existing Android test stubs.
+The single continuous inherited test run exceeded the execution timeout after v4.21.20 UI; the remaining UI suites and fidelity/manifest checks then PASSED separately.
+
+Native Android Gradle assembleDebug NOT RUN (Android SDK unavailable in this container).
+On-device screen, soft keyboard and touch acceptance NOT RUN.
+Physical original calculators comparison deferred by user.

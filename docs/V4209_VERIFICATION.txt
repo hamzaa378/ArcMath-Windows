@@ -1,0 +1,27 @@
+NovaCalc 4.20.9 — verification evidence (2026-11-09)
+
+PASS: Java production source compiler using Android API stubs after repairing inherited v4.20.8 FormSession flag and stub Paint method.
+PASS: V4209ArtworkThemeUiTest: 810 assertions (portrait, landscape, profile isolation and circular ES REPLAY art).
+PASS: V4207CommercialKeypadLayoutUiTest: 53.
+PASS: V4184PhysicalIconUiTest: 58.
+PASS: V4181CwStatusAndKeyArtworkUiTest: 44.
+PASS: V4193NotationStatisticsArtworkUiTest: 68.
+PASS: V4191BaseNRenderingAndESLegendTest: 500 (stack traces from intentionally injected failures are expected).
+PASS: V410TableSpreadsheetUiTest: 63 (inherited v4.20.8 TABLE single-EXE error corrected).
+PASS: V4194AnsContinuationUiTest: 192.
+PASS: V4206EnhancedCurvesUiTest: 22.
+PASS: V4206CommercialHeldReviewUiTest: 26.
+PASS: V420CommercialTest: 102.
+PASS: V420CommercialFuzzTest: 25,000 deterministic key actions.
+PASS: V4201CommercialParityTest: 79.
+PASS: V4202CommercialRearResetReviewTest: 66.
+PASS: V4203CommercialDisplayAndKeyTest: 76.
+PASS: V4204CommercialContinuationAndCorrectionTest: 94.
+PASS: V4205EnhancedCommercialBoundaryTest: 46.
+PASS: V4206CurveGeometryTest: 39.
+PASS: v4.18.4 UI source path 3639 assertions / 3243 production key replays in interrupted full UI rerun.
+INCOMPLETE: full engine and full UI regression scripts due container execution limit.
+NOT RUN: actual Android Gradle assembleDebug, emulator/phone tests, pixel-difference comparison against originals.
+
+Hardware-mode inventory: 330 key entries in docs/V4209_KEY_INVENTORY.csv.
+Source math engine remains unchanged (new EnhancedUiPalette is visual-only).

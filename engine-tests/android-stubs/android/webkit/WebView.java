@@ -1,0 +1,1 @@
+package android.webkit; import android.content.*;import android.view.*;public class WebView extends View {public WebView(Context c){super(c);}public WebSettings getSettings(){return new WebSettings();} public void loadUrl(String u){}public void destroy(){} }

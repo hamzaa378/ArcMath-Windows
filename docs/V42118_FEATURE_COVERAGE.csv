@@ -1,0 +1,12 @@
+Feature,Status,Limits / next work
+Explicit 3D,Expanded,Shaded/wire plus contours and numerical surface measurements; adaptive GPU rendering pending
+Implicit 3D,Inherited,Sampled shaded triangles; topology not certified
+Geometry constraints,Inherited,Transactional batch solve; no persistent constraint drivers
+CAS,Inherited,Polynomial and elementary exact forms; no general CAS
+Inference,Expanded,Correlations / one-proportion z & Wilson / bootstrap median; assumptions not automatically proven
+Regression,Expanded,Polynomial influence diagnostics/LOOCV/intervals; uni-predictor design
+Distributions,Expanded,11 families including new Lognormal and Weibull; distribution fitting limited
+Statistics plots,Expanded,Interactive residual chart and copied row-level CSV
+Advanced project state,Inherited,Existing graph/worksheet/3D saved project formats unchanged
+Four physical modes,Unchanged,6 protected physical key/engine hashes retained
+Device verification,Pending,Android APK and touch testing required

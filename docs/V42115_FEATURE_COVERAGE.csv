@@ -1,0 +1,16 @@
+Area,Capability,Status,Limitations
+Advanced CAS,Exact rational polynomial factorization,New,Univariate degree at most 12 and bounded rational-root enumeration
+Advanced CAS,Elementary symbolic differentiation,Retained,Not general symbolic integration or full CAS
+Dynamic geometry,Live line-circle intersections,New,Two explicit branches and fixed numeric radius
+Dynamic geometry,Live circle-circle intersections,New,Two explicit branches and fixed numeric radii
+Dynamic geometry,Derived constructions and reversible invalid moves,Expanded,No general non-linear constraint solver
+3D graphing,Midpoint-validated wireframe edges,Expanded,Heuristic misses some subgrid discontinuities
+3D graphing,Altitude colors and reset camera,New,Touch/viewer only; no photorealistic or solid modeling
+3D graphing,Live cross-sections with X/Y slices,New,2-63 samples; invalid portions skipped
+3D notebook integration,Transactional section publish + undo,New,Replaces worksheet data only with explicit YES
+2D graphing,Polar parametric implicit inequality and piecewise,Retained,Resolution and domain constraints remain
+Graph analysis,Roots intersections extrema numeric calculus,Retained,Bounded numerical approximations
+Programming,Bounded 1-4 argument function scripts,Retained,Not unrestricted execution/debugging
+Workspace,Unified Advanced dashboard and archive,Retained,3D surface not persisted in workspace
+Physical modes,Original model functions only and no extras,Preserved,6 protected source-file hashes; on-device fidelity still not certified
+Native Android,API 26 minimum and API 36 target,Source configured,Native v4.21.15 APK still not verified

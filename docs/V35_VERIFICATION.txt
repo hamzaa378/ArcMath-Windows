@@ -1,0 +1,26 @@
+NovaCalc v3.5 source verification — 2026-11-06
+
+Existing mathematical assertions: 2,772 / 2,772 PASS.
+New structural MathIO assertions: 15 / 15 PASS.
+Existing production MainActivity UI replays: 2,982 runs, 3,187 assertions PASS.
+New direct production key-dispatcher UI assertions: 17 / 17 PASS.
+Modelled keypad geometry: 4 layouts x 14 viewports, PASS.
+Retained static UI/menu/contract tests: PASS.
+Android MainActivity/Canvas source compilation against test-only minimal Android API signatures: PASS.
+
+Not performed: native Android SDK Gradle assembleDebug, emulator or real handset, physical fx-991ES/fx-991CW testing, screenshot/pixel comparison, TalkBack/accessibility. This does not certify feature parity or Android build success. Original QR behavior explicitly excluded.
+
+Repeat in extracted folder:
+  bash scripts/test_engine.sh
+  bash scripts/test_ui_paths.sh
+  python3 scripts/check_keypad_geometry.py
+  python3 scripts/check_v30_integration.py
+  python3 scripts/check_v31_display.py
+  python3 scripts/check_v32_ui_contract.py
+  python3 scripts/check_v33_catalog_table.py
+  python3 scripts/check_ui_flow.py
+
+Windows native Android build:
+  powershell.exe -ExecutionPolicy Bypass -File .\scripts\build_windows.ps1
+
+The CSV V35_UI_SOURCE_PATH_REPLAY.csv is an Android-stubbed source UI replay trace; its rows do not contain physical-device observations.

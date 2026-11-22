@@ -1,0 +1,341 @@
+package com.novacalc.app.math;
+
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+
+/**
+ * Calculates supported MathIO documents from their semantic AST.  In contrast
+ * to the former string parser, no input is serialized and reparsed for
+ * computation. This is the authoritative evaluator for MathIO AND LineIO.
+ * Derivatives, integrals and summations sample the same expression tree.
+ * Unsupported syntax fails explicitly rather than silently changing engines.
+ */
+public final class MathIOEvaluator {
+    private MathIOEvaluator() {}
+    public static final class Result {
+        public final Complex value;
+        public final boolean direct;
+        public Result(Complex value,boolean direct){this.value=value;this.direct=direct;}
+    }
+    private static final class NotSupported extends RuntimeException {
+        private static final long serialVersionUID=1L;
+    }
+    private static final class Token {
+        final String symbol;
+        final Complex value;
+        Token(String symbol,Complex value){this.symbol=symbol;this.value=value;}
+        boolean atom(){return value!=null;}
+    }
+    private static Token atom(Complex value){return new Token(null,value);}
+    private static Token operator(String text){return new Token(text,null);}
+
+    public static Result calculate(MathIODocument doc,Expression.Angle angle,
+                                   Map<String,Complex> vars,Map<String,String> definitions){
+        if(doc==null||angle==null)throw new IllegalArgumentException("MathIO document/angle missing");
+        Map<String,Complex> state=vars==null?Collections.<String,Complex>emptyMap():vars;
+        Map<String,String> functions=definitions==null?Collections.<String,String>emptyMap():definitions;
+        try{
+            Complex value=new Evaluator(angle,state,functions).eval(doc.root());
+            if(!value.finite())throw new ArithmeticException("Result outside supported range");
+            return new Result(value,true);
+        }catch(NotSupported unsupported){
+            throw new IllegalArgumentException("Unsupported expression syntax");
+        }
+    }
+    public static Complex eval(MathIODocument doc,Expression.Angle angle,Map<String,Complex> vars,
+                               Map<String,String> definitions){
+        return calculate(doc,angle,vars,definitions).value;
+    }
+    /** Ordered, colon-separated calculations use one AST per statement.
+     * The scanner only identifies top-level separators; it never evaluates
+     * or rewrites arithmetic source. ANS is scoped to the statement chain.
+     */
+    public static Complex[] evalStatements(String source,Expression.Angle angle,
+                                           Map<String,Complex> vars,Map<String,String> definitions){
+        if(source==null||source.trim().isEmpty())
+            throw new IllegalArgumentException("Expression incomplete");
+        if(source.length()>MathIODocument.MAX_SOURCE_UNITS)
+            throw new IllegalArgumentException("Expression length must be 1–4000 characters");
+        // A single physical calculation accepts an unclosed trailing group:
+        // MathIO owns a virtual closure without modifying the entered source.
+        // Multi-statement input still requires balanced group separators.
+        if(source.indexOf(':')<0)
+            return new Complex[]{eval(MathIODocument.parse(source),angle,vars,definitions)};
+        Map<String,Complex> state=new java.util.HashMap<>();
+        if(vars!=null)state.putAll(vars);
+        ArrayList<Complex> values=new ArrayList<>();
+        int depth=0,start=0;
+        for(int i=0;i<=source.length();i++){
+            char ch=i==source.length()?':':source.charAt(i);
+            if(ch=='(')depth++;
+            if(ch==')'&&--depth<0)throw new IllegalArgumentException("Unbalanced parentheses");
+            if(ch==':'&&depth==0){
+                String statement=source.substring(start,i).trim();
+                if(statement.isEmpty())throw new IllegalArgumentException("Empty statement");
+                Complex next=eval(MathIODocument.parse(statement),angle,state,definitions);
+                values.add(next);
+                state.put("ans",next);
+                if(values.size()>20)throw new IllegalArgumentException("Maximum 20 statements");
+                start=i+1;
+            }
+        }
+        if(depth!=0)throw new IllegalArgumentException("Unbalanced parentheses");
+        return values.toArray(new Complex[0]);
+    }
+    private static final class Evaluator {
+        final Expression.Angle angle;
+        final Map<String,Complex> variables;
+        final Map<String,String> definitions;
+        final int recursion;
+        final Map<String,MathIODocument> registered;
+        Evaluator(Expression.Angle angle,Map<String,Complex> vars,Map<String,String> definitions){
+            this(angle,vars,definitions,0,new java.util.HashMap<String,MathIODocument>());
+        }
+        Evaluator(Expression.Angle angle,Map<String,Complex> vars,Map<String,String> definitions,
+                  int recursion,Map<String,MathIODocument> registered){
+            this.angle=angle;variables=vars;this.definitions=definitions;
+            this.recursion=recursion;this.registered=registered;
+        }
+        Complex eval(MathIODocument.Node node){
+            if(node.type==MathIODocument.Type.GROUP){
+                if(node.children.size()!=1)throw new NotSupported();
+                return eval(node.children.get(0));
+            }
+            if(node.type==MathIODocument.Type.TEMPLATE||node.type==MathIODocument.Type.FUNCTION)
+                return call(node);
+            if(node.type==MathIODocument.Type.TEXT){
+                List<Token> lex=new ArrayList<>();textTokens(node.literal,lex);
+                return new Infix(lex).evaluate();
+            }
+            if(node.type==MathIODocument.Type.SEQUENCE){
+                ArrayList<Token> all=new ArrayList<>();
+                for(MathIODocument.Node child:node.children){
+                    if(child.type==MathIODocument.Type.TEXT)textTokens(child.literal,all);
+                    else if(child.type==MathIODocument.Type.OPERATOR)all.add(operator(child.literal));
+                    else if(child.type==MathIODocument.Type.TEMPLATE&&
+                             child.templateKind==MathTemplateTree.Kind.POWER&&child.children.size()==1){
+                        all.add(operator("^"));all.add(atom(eval(child.children.get(0))));
+                    }else all.add(atom(eval(child)));
+                }
+                return new Infix(all).evaluate();
+            }
+            throw new NotSupported();
+        }
+        Complex call(MathIODocument.Node node){
+            String heading=node.punctuation.length==0?"":node.punctuation[0];
+            if(node.type==MathIODocument.Type.TEMPLATE){
+                switch(node.templateKind){
+                    case FRACTION:
+                        require(node,2);return eval(node.children.get(0)).div(eval(node.children.get(1)));
+                    case POWER:
+                        require(node,2);return eval(node.children.get(0)).pow(eval(node.children.get(1)));
+                    case MIXED:{
+                        require(node,3);
+                        double w=real(eval(node.children.get(0))),n=real(eval(node.children.get(1))),d=real(eval(node.children.get(2)));
+                        if(d<=0||n<0||n>=d||Math.rint(w)!=w||Math.rint(n)!=n||Math.rint(d)!=d)
+                            throw new IllegalArgumentException("Invalid mixed fraction");
+                        return Complex.real(w<0?w-n/d:w+n/d);
+                    }
+                    case INTEGRAL:case DERIVATIVE:case SUMMATION:return calculus(node);
+                    default:break;
+                }
+            }
+            String name=heading.endsWith("(")?heading.substring(0,heading.length()-1):heading;
+            if(name.isEmpty())throw new NotSupported();
+            String lower=name.toLowerCase(Locale.ROOT);
+            if(lower.equals("intg")||lower.equals("diff")||lower.equals("sigma"))
+                return calculus(node,lower.equals("diff")?MathTemplateTree.Kind.DERIVATIVE:
+                    lower.equals("intg")?MathTemplateTree.Kind.INTEGRAL:MathTemplateTree.Kind.SUMMATION);
+            if(lower.equals("mixed")){
+                require(node,3);
+                double w=real(eval(node.children.get(0))),n=real(eval(node.children.get(1))),d=real(eval(node.children.get(2)));
+                if(d<=0||n<0||n>=d||Math.rint(w)!=w||Math.rint(n)!=n||Math.rint(d)!=d)
+                    throw new IllegalArgumentException("Invalid mixed fraction");
+                return Complex.real(w<0?w-n/d:w+n/d);
+            }
+            if(node.children.size()<1||node.children.size()>2)throw new NotSupported();
+            Complex first=eval(node.children.get(0));
+            Complex second=node.children.size()==2?eval(node.children.get(1)):null;
+            String registeredName=name.toLowerCase(Locale.ROOT);
+            if(definitions.containsKey(registeredName)&&node.children.size()==1){
+                if(recursion>=12)throw new IllegalArgumentException("Circular ERROR");
+                MathIODocument definition=registered.get(registeredName);
+                if(definition==null){
+                    definition=MathIODocument.parse(definitions.get(registeredName));
+                    registered.put(registeredName,definition);
+                }
+                Map<String,Complex> bound=new java.util.HashMap<>(variables);
+                bound.put("x",first);
+                return new Evaluator(angle,bound,definitions,recursion+1,registered).eval(definition.root());
+            }
+            return Expression.evalCall(name,first,second,angle,variables,definitions);
+        }
+        /** Numerical calculus runs the exact same AST expression at each
+         * sampling point. Neither the expression nor its substituted values
+         * are turned into source strings during integration/differentiation. */
+        private Complex calculus(MathIODocument.Node node){return calculus(node,node.templateKind);}
+        private Complex calculus(MathIODocument.Node node,MathTemplateTree.Kind kind){
+            int arity=kind==MathTemplateTree.Kind.DERIVATIVE?2:3;
+            require(node,arity);
+            final MathIODocument.Node function=node.children.get(0);
+            double a=real(eval(node.children.get(1)));
+            if(!Double.isFinite(a))throw new IllegalArgumentException("Finite bound required");
+            if(kind==MathTemplateTree.Kind.DERIVATIVE){
+                double h=1e-5*Math.max(1,Math.abs(a));
+                double answer=(sample(function,a-2*h)-8*sample(function,a-h)+
+                               8*sample(function,a+h)-sample(function,a+2*h))/(12*h);
+                return Complex.real(answer);
+            }
+            double b=real(eval(node.children.get(2)));
+            if(!Double.isFinite(b))throw new IllegalArgumentException("Finite bound required");
+            if(kind==MathTemplateTree.Kind.SUMMATION){
+                if(a!=Math.rint(a)||b!=Math.rint(b)||a<Integer.MIN_VALUE||b>Integer.MAX_VALUE||
+                   b<a||b-a>100000)throw new IllegalArgumentException("Summation requires 0–100000 terms in ascending order");
+                double sum=0;
+                for(int i=(int)a;i<=(int)b;i++)sum+=sample(function,i);
+                return Complex.real(sum);
+            }
+            if(a==b)return Complex.real(0);
+            final int steps=2048;
+            double h=(b-a)/steps;
+            double total=sample(function,a)+sample(function,b);
+            for(int i=1;i<steps;i++)total+=(i%2==0?2:4)*sample(function,a+i*h);
+            return Complex.real(total*h/3);
+        }
+        private double sample(MathIODocument.Node function,double x){
+            Map<String,Complex> bound=new java.util.HashMap<>(variables);
+            bound.put("x",Complex.real(x));
+            Complex result=new Evaluator(angle,bound,definitions,recursion,registered).eval(function);
+            double realResult=real(result);
+            if(!Double.isFinite(realResult))throw new ArithmeticException("Result outside supported range");
+            return realResult;
+        }
+        private void require(MathIODocument.Node n,int size){if(n.children.size()!=size)throw new NotSupported();}
+        private double real(Complex n){if(Math.abs(n.im)>1e-10)throw new IllegalArgumentException("Real number expected");return n.re;}
+        private void textTokens(String raw,List<Token> out){
+            int i=0;
+            while(i<raw.length()){
+                char c=raw.charAt(i);
+                if(Character.isWhitespace(c)){i++;continue;}
+                if(Character.isDigit(c)||c=='.'){
+                    int start=i;boolean dot=c=='.',digits=Character.isDigit(c);i++;
+                    while(i<raw.length()&&(Character.isDigit(raw.charAt(i))||raw.charAt(i)=='.')){
+                        if(raw.charAt(i)=='.'){if(dot)throw new IllegalArgumentException("Invalid number");dot=true;}
+                        else digits=true;
+                        i++;
+                    }
+                    if(!digits)throw new IllegalArgumentException("Invalid number");
+                    if(i<raw.length()&&(raw.charAt(i)=='E'||raw.charAt(i)=='e')){
+                        int old=i,j=i+1;
+                        if(j<raw.length()&&(raw.charAt(j)=='+'||raw.charAt(j)=='-'))j++;
+                        int expStart=j;
+                        while(j<raw.length()&&Character.isDigit(raw.charAt(j)))j++;
+                        if(j>expStart)i=j;else i=old;
+                    }
+                    try{out.add(atom(Complex.real(Double.parseDouble(raw.substring(start,i)))));}
+                    catch(NumberFormatException err){throw new IllegalArgumentException("Invalid number");}
+                    continue;
+                }
+                if(c=='π'){out.add(atom(Complex.real(Math.PI)));i++;continue;}
+                if(c=='('||c==')'||c==','||c==':'||c==';')throw new IllegalArgumentException("Unexpected character: "+c);
+                if("+-−*/×÷^!%°∠".indexOf(c)>=0){out.add(operator(String.valueOf(c)));i++;continue;}
+                if(Character.isLetter(c)||c=='_'){
+                    if(raw.regionMatches(true,i,"nPr",0,3)){
+                        out.add(operator("npr"));i+=3;continue;
+                    }
+                    if(raw.regionMatches(true,i,"nCr",0,3)){
+                        out.add(operator("ncr"));i+=3;continue;
+                    }
+                    int start=i++;
+                    while(i<raw.length()&&(Character.isLetterOrDigit(raw.charAt(i))||raw.charAt(i)=='_'))i++;
+                    String name=raw.substring(start,i).toLowerCase(Locale.ROOT);
+                    Complex v=variables.get(name);
+                    if(v==null)v=variables.get(name.toUpperCase(Locale.ROOT));
+                    if(v==null){
+                        if(name.equals("p")||name.equals("pi"))v=Complex.real(Math.PI);
+                        else if(name.equals("e"))v=Complex.real(Math.E);
+                        else if(name.equals("i"))v=Complex.I;
+                        else if(name.equals("rand"))v=Complex.real(new java.util.Random().nextInt(1000)/1000.0);
+                        else throw new IllegalArgumentException("Unknown symbol: "+name);
+                    }
+                    out.add(atom(v));continue;
+                }
+                throw new NotSupported();
+            }
+        }
+        private final class Infix {
+            final List<Token> tokens;int at;
+            Infix(List<Token> tokens){this.tokens=tokens;}
+            boolean take(String symbol){
+                if(at<tokens.size()&&!tokens.get(at).atom()&&tokens.get(at).symbol.equals(symbol)){
+                    at++;return true;
+                }return false;
+            }
+            Complex evaluate(){
+                if(tokens.isEmpty())throw new IllegalArgumentException("Expression incomplete");
+                Complex value=sum();if(at!=tokens.size())throw new NotSupported();return value;
+            }
+            Complex sum(){Complex left=term();for(;;){
+                if(take("+"))left=left.add(term());
+                else if(take("-")||take("−"))left=left.sub(term());
+                else return left;
+            }}
+            // Reference order: implicit multiplication outranks nPr/nCr,
+            // and these outrank explicit × and ÷. This is essential for
+            // 6÷2(1+2) = 1 and 6÷2π = 3/π (CW manual examples).
+            Complex term(){Complex left=permutation();for(;;){
+                if(take("*")||take("×"))left=left.mul(permutation());
+                else if(take("/")||take("÷"))left=left.div(permutation());
+                else return left;
+            }}
+            Complex permutation(){Complex left=implicit();for(;;){
+                if(take("npr"))left=Expression.evalCall("npr",left,implicit(),angle,variables,definitions);
+                else if(take("ncr"))left=Expression.evalCall("ncr",left,implicit(),angle,variables,definitions);
+                else if(take("∠")){
+                    double r=real(left),theta=real(implicit());
+                    if(r<0)throw new IllegalArgumentException("Polar magnitude must be nonnegative");
+                    double rad=angle==Expression.Angle.DEG?Math.toRadians(theta):
+                        angle==Expression.Angle.GRAD?theta*Math.PI/200:theta;
+                    left=new Complex(r*Math.cos(rad),r*Math.sin(rad));
+                }else return left;
+            }}
+            Complex implicit(){Complex left=unary();
+                while(at<tokens.size()&&tokens.get(at).atom())left=left.mul(unary());
+                return left;
+            }
+            Complex unary(){if(take("+"))return unary();if(take("-")||take("−"))return unary().neg();return power();}
+            Complex power(){Complex base=postfix();if(take("^"))return base.pow(unary());return base;}
+            Complex postfix(){Complex v=atomValue();for(;;){
+                if(take("!"))v=Expression.evalCall("fact",v,null,angle,variables,definitions);
+                else if(take("%"))v=v.scale(.01);
+                else if(take("°")){
+                    // A single ° marks a degree-valued angle. Adjacent
+                    // numerical components terminated by ° are DMS input:
+                    // 2°20°30° means 2 degrees, 20 minutes, 30 seconds.
+                    // This is parsed from AST lexical atoms, not by invoking
+                    // a second string expression parser.
+                    double degrees=real(v),minutes=0,seconds=0;
+                    boolean hasMinutes=at+1<tokens.size()&&tokens.get(at).atom()&&
+                        !tokens.get(at+1).atom()&&"°".equals(tokens.get(at+1).symbol);
+                    if(hasMinutes){
+                        minutes=real(tokens.get(at++).value);at++;
+                        boolean hasSeconds=at+1<tokens.size()&&tokens.get(at).atom()&&
+                            !tokens.get(at+1).atom()&&"°".equals(tokens.get(at+1).symbol);
+                        if(hasSeconds){seconds=real(tokens.get(at++).value);at++;}
+                        if(degrees<0||minutes<0||minutes>=60||seconds<0||seconds>=60)
+                            throw new IllegalArgumentException("DMS components out of range");
+                    }
+                    double decimal=degrees+minutes/60+seconds/3600;
+                    v=Complex.real(decimal*(angle==Expression.Angle.DEG?1:
+                        angle==Expression.Angle.GRAD?10d/9d:Math.PI/180));
+                }
+                else return v;
+            }}
+            Complex atomValue(){if(at>=tokens.size()||!tokens.get(at).atom())throw new IllegalArgumentException("Expression incomplete");
+                return tokens.get(at++).value;}
+        }
+    }
+}

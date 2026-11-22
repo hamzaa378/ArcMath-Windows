@@ -1,0 +1,32 @@
+Model,Original hardware module,Scope,Current evidence,Remaining gap
+fx-991ES,COMP,"Arithmetic, trigonometry, logarithms, fractions",Source route and prior regressions,Full exact-display manual acceptance pending
+fx-991ES,CMPLX,Complex arithmetic and rectangular/polar output,Polar result fixed and tested v4.21.27,Full rectangular/polar manual output inventory pending
+fx-991ES,STAT,One-/two-variable statistics and regression,Source route and prior regressions,STAT FREQ page/device result layout pending
+fx-991ES,BASE-N,DEC HEX BIN OCT bit operations,Source route and prior regressions,Original bitwidth and operation limits manual matrix pending
+fx-991ES,EQN,Simultaneous 2/3 and polynomial 2/3,Source route and prior regressions,Exact-result and coefficient input cases pending
+fx-991ES,MATRIX,Original matrix operations,Source route and prior regressions,Full register editing / limits pending
+fx-991ES,TABLE,Function tables and ranges,Source route and prior regressions,Number of rows/key navigation pending
+fx-991ES,VECTOR,Original vector operations,Source route and prior regressions,Full input/display precision acceptance pending
+fx-991ES,SETUP page 1,MathI/LineI angle Fix Sci Norm,Existing and v4.21.27 tests,Phone screen/color/arrow hitbox pending
+fx-991ES,SETUP page 2,ab/c d/c CMPLX STAT Disp CONT,Implemented/tested v4.21.27,Original device GUI comparison deferred
+fx-991CW,Calculate,Natural display numeric exact format,Source route and regression,All edge-case exact display pending
+fx-991CW,Statistics,Stats editor 1-/2-variable and regression,Source route and regression,Full source UI / detail transitions pending
+fx-991CW,Distribution,Normal binomial Poisson types,Source route and regression,All per-type list/editor/result paths pending
+fx-991CW,Spreadsheet,45x5 original model spreadsheet,Source route and regression,Complete edit/fill/range byte cap pending
+fx-991CW,Table,f and g tables,Source route and regression,Full key sequence for table type switching pending
+fx-991CW,Equation,Linear polynomial and solver,Source route and regression,All equation roots exact/approx transition pending
+fx-991CW,Inequality,Polynomial inequality,Source route and regression,Interval output layout pending
+fx-991CW,Complex,Complex rectangular/polar,Source route and regression,Exact result display cases pending
+fx-991CW,Base-N,Binary octal decimal hexadecimal,Source route and regression,Original menu context and bit limit pending
+fx-991CW,Matrix,Matrix register editor/calc,Source route and regression,Full matrix UI edge cases pending
+fx-991CW,Vector,Vector register editor/calc,Source route and regression,Full vector UI edge cases pending
+fx-991CW,Ratio,Ratio solver,Source route and regression,Original result and BACK path pending
+fx-991CW,Math Box,Dice roll and coin toss,Source route and regression,Randomness and presentation pending
+fx-991CW,SETTINGS/FORMAT,Hierarchical settings; factorization; conversions,v4.21.26 repairs and tests,Full original submenu and output screen matrix pending
+fx-991CW,QR handoff,Original proprietary manufacturer QR transfer,NOT IMPLEMENTED,Requires supported documented transfer encoding
+DJ-120D,Arithmetic/percent/MU,Twelve-digit arithmetic and markup,Engine and manual-edge tests,Physical operation-by-operation visual comparison pending
+DJ-120D,Review and correction,150-step review and GO TO,150-step engine regression,Timing/button feel and indicators pending
+DJ-120D,Rounding/switches/DISP,Model-specific rounding and localized formats,Engine and UI source tests,Exact artwork and switch visual parity pending
+MJ-12D,Arithmetic/percent/MU,Twelve-digit arithmetic and markup,Engine and manual-edge tests,Physical display/parity pending
+MJ-12D,Review and correction,150-step review without DJ-only GO TO,150-step engine regression,Timing and indicators pending
+MJ-12D,Localized display,DISP format selection,Engine and UI source tests,Exact physical screen parity pending

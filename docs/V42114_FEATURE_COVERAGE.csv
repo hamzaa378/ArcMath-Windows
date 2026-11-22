@@ -1,0 +1,25 @@
+Category,Capability,Release status,Scope/notes
+2D graphing,Multiple explicit curves,Retained,Up to four total plots in main 2D session
+2D graphing,Polar and parametric curves,Retained,With tracing/geometry and newly extended tables
+2D graphing,Implicit F(x y)=0,Retained,2D marching squares
+2D graphing,Piecewise and inequalities,Retained,Limited branch and region counts
+2D graphing,Sequences and scatter,Retained,Explicit and recursive sequences plus XY datasets
+Graph analysis,Root and intersection scan,New,Bounded multiple event scan with residual checks
+Graph analysis,Extrema and inflection candidate scan,New,Numerical/resolution-limited; not exhaustive
+Graph analysis,Derivative integral area arc length,Expanded,Existing analysis plus live worksheet links
+Graph tables,Multi-function value slope cumulative area CSV,New,2 to 121 rows; undefined values blank
+Graph tables,Polar and parametric CSV,New,Coordinates/tangent/approximate chord length
+Linked workbook,Live graph derivative and integral formula,New,graphd/graphi alongside graphf
+Linked workbook,Single-screen spreadsheet undo redo and data linking,Retained,64 x 12 with 24-level history
+Statistics,Scatter regression models and statistical plots,Retained,Finite model set and named datasets
+Numerical solving,Two-variable nonlinear system,New,Damped Newton; numeric root near seed
+Numerical solving,Initial value ODE,New,Bounded RK4 table and CSV; no stiff-error guarantee
+3D graphing,Real-valued z=f(x y) wireframe,New,9 to 65 grid and touch rotate/tilt/zoom
+3D graphing,Implicit surfaces and 3D inequalities,Not implemented,Requires separate meshing/solver architecture
+Symbolic CAS,Exact polynomial and elementary derivatives,Retained,Not full general-purpose CAS
+Geometry,Dynamic points transforms and constructions,Retained,Not a full geometry constraint solver
+Programming,User functions with 1 to 4 arguments,New,Bounded offline math scripting; nested calls
+Programming,Arbitrary language and debugger,Not implemented,Safe sandbox intentionally constrained
+Workspace,Unified Advanced dashboard and full project archive,Retained,3D surface not included in AWS1 archive
+Physical modes,Hardware fidelity isolation,Preserved,All six protected math/key source hashes unchanged
+Compatibility,Android 8.0 minSdk26 targetSdk36,Source configured,Native Android build and device acceptance pending

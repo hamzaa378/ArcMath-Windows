@@ -1,0 +1,73 @@
+NovaCalc v4.21.1 — source-level verification transcript
+Native Android APK / two-phone execution: NOT RUN.
+
+### Focused new tests
+PASS: Java UI sources compile against minimal Android API signature stubs.
+NOTE: This is NOT an Android SDK/Gradle build or emulator test.
+PASS: 22 v4.21.1 Enhanced graph-to-table engine assertions
+PASS: 35 v4.21.1 physical submenu key-dispatch assertions
+PASS: 10 v4.21.1 Enhanced value-table UI assertions
+
+
+### Selected existing menus/artwork
+PASS: 46 v4.7 real-key circular menus, HOME, variables; bounded statistics
+PASS: 24 v4.18.2 FORMAT, contextual menus and extension-isolation assertions
+PASS: 33 v4.13 physical key, solver, CATALOG, and power UI assertions
+PASS: 53 v4.20.7 aligned commercial key and UI assertions
+PASS: 810 v4.20.9 artwork/theme and physical isolation assertions
+
+
+### Existing graph and Distribution
+PASS: 15 v4.21 Enhanced curve trace UI assertions
+PASS: 9 v4.21 fixed-size Distribution LCD assertions
+PASS: 22 v4.20.6 Enhanced curved plot Android UI assertions
+PASS: 19 v4.20.5 graph UI and profile isolation assertions
+PASS: 25 v4.21.1 physical submenu key-dispatch assertions
+PASS: 10 v4.21.1 Enhanced value-table UI assertions
+
+
+### Overlay, DJ/MJ and Ans
+PASS: 76 v4.18.4 menu overlay, state, spacing and long-result assertions
+PASS: 26 v4.20.6 DJ/MJ held-review Android UI assertions
+PASS: 192 v4.19.4 Ans-continuation assertions across ES/CW/Enhanced and MathI/LineI
+
+
+### Interrupted full mathematical regression
+INCOMPLETE — stopped by execution timeout; no overall PASS claimed.
+PASS: 114 calculator-grid, matrix/vector, editor and equation parity checks
+PASS: 53 direct vector-register expression checks
+PASS: 69 v1.9 statistical expression, MathIO and spreadsheet parity checks
+PASS: 89 additional quartile, weighted order statistic, sort, regression prediction and CATALOG checks
+PASS: 46 new fraction, mixed, power and cursor checks
+PASS: 28 statistics EXE, result-order and display-format checks
+PASS: 326 v2.0 nested MathIO layout, caret and display-settings assertions
+PASS: 281 v2.0 navigation, viewport and Math Box table assertions
+PASS: 77 Base-N and TABLE physical-mode assertions
+PASS: 101 official-manual v2.2 workflow assertions
+PASS: 33 v2.3 TABLE range/editor assertions
+PASS: 283 v2.4 spreadsheet and MathIO regression assertions
+PASS: 32 polynomial-vertex and statistics min(y) assertions
+PASS: 12 v2.5 blank-power and calculus MathIO checks
+PASS: 11 CW invalid-reference spreadsheet assertions
+PASS: 29 v3.0 separate ES/CW SHIFT/ALPHA/table contract assertions
+PASS: 106 v3.1 TABLE density, 500-row extension and engineering-display assertions
+PASS: 55 v3.3 MathIO tree, exact output, physical ES/CW menus and keys assertions
+PASS: 321 v3.3 CW CATALOG, FUNCTION, constants, conversions, TABLE regression checks
+PASS: 15 v3.5 MathIO INS and template-jump checks
+PASS: 24279 v3.6 structured MathIO assertions
+PASS: 36 v3.7 MathIO scenarios, 1371 assertions
+PASS: 3114 v3.8 AST, visual cursor, selection and fuzz assertions
+PASS: 26 v3.9 documented numerical mode assertions
+PASS: 41 v4.0 documented CW engine/policy assertions
+v4.1 AST and exact-symbolic checks passed: 12645
+PASS: 1404 v4.1 nested AST / template ownership assertions
+v4.2 AST/symbolic assertions passed: 853
+v4.3 AST navigation, symbolic and numeric differential assertions passed: 1020
+PASS: 19 physical coefficient layout and exact Ratio assertions
+
+### Crash-safety summary
+PASS: 44 menu crash probes plus 3-profile/13-app deterministic key walks
+PASS: 10960 raw production-dispatch random actions without uncaught runtime exceptions
+PASS: 500 real Canvas-path/ES legend/physical HOME->Base-N assertions
+PASS: 25 five-profile portrait/landscape touch checks
+Renderer-error stack traces were deliberately injected by the existing test.

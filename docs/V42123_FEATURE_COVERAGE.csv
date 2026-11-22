@@ -1,0 +1,11 @@
+Area,Feature,Status,Evidence,Still required
+Advanced,32 graph examples,Source implemented,GraphMathTest both RAD and DEG,Native visual acceptance
+Advanced,Existing rectangular/polar/parametric/implicit/inequality/sequence rendering,Retained,Selected inherited graph tests,Phone UX performance
+CAS,Exact polynomial derivative and primitive plots,Source implemented,GraphMathTest numerical values,Large expression benchmarks
+CAS,Elementary derivative graph RAD,Source implemented,GraphMathTest sin(x) and DEG guard,Trigonometric edge cases
+CAS,General symbolic integration and multivariable solving,Not complete,Explicitly out of scope,Major separate research/design
+Advanced UI,12-tile home and responsive hit boxes,Source implemented,AdvancedUiTest 24 screen hits,Native screen sizes
+Advanced UI,Graph viewport with ten plots,Source implemented,AdvancedUiTest bounded plot top,Device rendering/gestures
+Advanced UI,Single-line vs multiline editors,Source implemented,Stub Java compile and source/UI checks,Device soft keyboard tests
+Physical,Four original calculator modes,Unchanged,6 historical source hashes,Online manual/forum-led audit and eventual hardware tests
+Android,Debug APK compilation,Not verified this release,Windows build script provided,Owner build and installation

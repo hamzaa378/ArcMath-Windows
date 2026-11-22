@@ -1,0 +1,14 @@
+Model,Capability,Source status,Remaining acceptance
+fx-991ES (original),Eight main calculation modes,Implemented routes,Full original manual examples and device comparison pending
+fx-991ES (original),Second SHIFT MODE setup page,Implemented v4.21.27,Device screenshot of both pages pending
+fx-991ES (original),CMPLX a+bi or polar results,Corrected v4.21.27,Real LCD precision/cursor comparison pending
+fx-991ES (original),MathIO editing and exact display,Implemented with limits,Full nested template and output-format parity not certified
+fx-991CW (original),Thirteen original apps,Implemented entry paths,Every contextual submenu/result still needs manual golden cases
+fx-991CW (original),FORMAT Prime Factor/back and invalid form recovery,Corrected v4.21.26,Full golden screen parity not certified
+fx-991CW (original),Original QR code handoff,NOT implemented,Official proprietary protocol/reference or explicit supported alternative needed
+DJ-120D,150-step review correction display and original keys,Implemented,Review timing indicator/UI acceptance pending
+MJ-12D,150-step review correction display and original keys,Implemented,Review timing indicator/UI acceptance pending
+All four modes,Original model identity and no Advanced maths,Implemented source guards,On-device acceptance pending
+ArcMath Advanced,Advanced graphing CAS statistics and programming,Preserved unchanged by this release,No new Advanced features requested
+All five modes,Haptic enabled and sound off by default,Implemented since v4.21.25,Device testing pending
+App name,ArcMath Studio across public screens and assets,Updated v4.21.27,Phone launcher/help/menu screenshot verification pending

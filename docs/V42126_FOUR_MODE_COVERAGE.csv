@@ -1,0 +1,14 @@
+Model,Scope,Evidence-based status,Primary source
+Scientific Classic / original fx-991ES,"COMP, CMPLX, STAT, BASE-N, EQN, MATRIX, TABLE, VECTOR",Implemented source routes; complete visual and edge-case parity not established,Official 2005 fx-991ES manual
+Scientific Classic / original fx-991ES,"Natural input editing, replay, exact result display",Previously implemented; additional invalid-input recovery repaired,Original fx-991ES manual
+Scientific Menu / original fx-991CW,Thirteen calculator apps,Source routes and many workflows implemented; no full device acceptance,Original fx-991CW manual
+Scientific Menu / original fx-991CW,Prime Factor FORMAT,v4.21.26 fixes app context and 10-digit limit and partial-factor formatting,Official FORMAT and Prime Factor pages
+Scientific Menu / original fx-991CW,FORMAT conversion and back-to-original,v4.21.26 source-level round-trip test passed,Official FORMAT conversion sample
+Scientific Menu / original fx-991CW,QR code handoff,Not implemented,Official QR function manual
+Scientific Menu / original fx-991CW,"Catalog, Functions, Table, Spreadsheet, Equation and Distribution submenus",Many source tests; complete output/error-screen comparison pending,Original fx-991CW manual
+Business Review / DJ-120D,"Arithmetic, MU, memory, GT, 150-step replay, GO TO, 000",Implemented and selected inherited regressions pass; hardware acceptance deferred,Original DJ-120D specifications
+Business Review / DJ-120D,"LCD indicators, rounding selectors and physical key artwork",Engine regressions pass; original photo/device comparison pending,Original DJ-120D specifications
+Business Compact / MJ-12D,"Arithmetic, MU, memory, GT, 150-step review, 00",Implemented and selected inherited regressions pass; hardware acceptance deferred,Original MJ-12D specifications
+Business Compact / MJ-12D,MJ-specific original key layout and no DJ-only controls,Model-specific source tests passed; original-device comparison pending,Original MJ-12D specifications
+All four hardware-style modes,Feature boundary,No new Advanced-only functions added; shared app-level accessibility allowed,Developer/user requirement
+All five modes,Key feedback,Shared vibration on / sound off defaults retained from v4.21.25,v4.21.25 regression suite

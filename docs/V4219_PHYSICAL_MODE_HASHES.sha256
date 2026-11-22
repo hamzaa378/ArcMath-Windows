@@ -1,0 +1,6 @@
+cc4afa2ed8b5440a03d9ca511b065f3f187b45473eb758b4dad80413a03ff56c  app/src/main/java/com/novacalc/app/math/CalculatorProfile.java
+14afacc1a66d6023db0b1deed539859128aed1489585a6e949ac78a19c6c334e  app/src/main/java/com/novacalc/app/math/CommercialCalculator.java
+8d094524fa3b6cf395c60804abad31950048fba3f6dd547d6915d01288b5b8df  app/src/main/java/com/novacalc/app/math/PhysicalKeyMap.java
+c3c3438a75233c1f1c6ef70387df581f2dfc996bed9c2b53282141fad39e9176  app/src/main/java/com/novacalc/app/math/PhysicalMenus.java
+e039f1f0e4972e5d94cba28121036da4373609acee5e66974fce4a93f5b02221  app/src/main/java/com/novacalc/app/ui/CommercialCalculatorScreen.java
+cbe70183a6dc651327b1eb1df3090f74b7809f6b43778c1f37a3ecbd8cc844d6  app/src/main/java/com/novacalc/app/ui/CommercialKeypadLayout.java

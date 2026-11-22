@@ -1,0 +1,27 @@
+NovaCalc v3.4 source verification — 2026-11-06
+
+BASELINE: v3.3 source. QR handoff excluded.
+
+RUN AND PASSED:
+- scripts/test_engine.sh: retained 2,772 Java math assertions across all prior suites.
+- scripts/test_ui_paths.sh: 3,235 integration UI-path assertions;
+  3,071 MainActivity.onKey source replays; 1,110 traversed menu screens;
+  1,086 terminal actions; 104 distinct menu signatures.
+- scripts/check_android_sources_with_stubs.sh: Java source compiles using
+  test-only Android API signature stubs (not Gradle, not Android SDK).
+- scripts/check_keypad_geometry.py: ES/CW portrait and landscape geometry,
+  14 aspect/viewport mappings each; static only.
+- Previous UI/menu/source contracts from v2.0-v3.3 all passed after updating
+  obsolete test expectations for corrected AC and submenu routing.
+- ZIP integrity checked after packaging.
+
+NOT RUN / NOT CLAIMED:
+- Native Android SDK Gradle assembleDebug, emulator install, device installation.
+- Pixel-by-pixel screenshot equality, actual original fx-991ES/fx-991CW key presses,
+  touch gestures, real TalkBack and accessibility checks.
+- Exhaustive numerical input combinations, MathIO cursor states or error cases.
+
+The 3,071 replays are NOT 3,071 tests on a real calculator.
+Source-path traces: docs/V34_UI_SOURCE_PATH_REPLAY.csv (2,196 recorded
+BFS outcomes; the rest are BACK/LEFT replay probes).
+Manual-device checklist: docs/V34_REAL_DEVICE_COMPARISON.md.

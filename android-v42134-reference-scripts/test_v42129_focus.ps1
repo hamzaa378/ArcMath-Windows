@@ -1,0 +1,53 @@
+param([switch]$IncludeInherited)
+$ErrorActionPreference='Stop'
+$env:PYTHONUTF8='1'
+$root=(Resolve-Path (Join-Path $PSScriptRoot '..')).Path
+Push-Location $root
+try {
+  . (Join-Path $PSScriptRoot 'select_java.ps1')
+  $jdk=Select-NovaCalcJdk
+  $javac=Join-Path $jdk 'bin\javac.exe'; $java=Join-Path $jdk 'bin\java.exe'
+  $out=Join-Path $root 'engine-tests\out-v42129'
+  $ui=Join-Path $root 'engine-tests\android-stub-classes-v42129'
+  New-Item -ItemType Directory -Force -Path $out,$ui | Out-Null
+  $math=@(Get-ChildItem 'app\src\main\java\com\novacalc\app\math' -Filter '*.java' | ForEach-Object FullName)
+  & $javac --release 17 -encoding UTF-8 -d $out @math 'engine-tests\V42128QrAndManualMathTest.java' 'engine-tests\V42126PhysicalParityMathTest.java' 'engine-tests\V42129SensitivityTest.java'
+  if($LASTEXITCODE -ne 0){throw 'New/physical mathematical compilation failed'}
+  foreach($n in @('V42129SensitivityTest','V42128QrAndManualMathTest','V42126PhysicalParityMathTest')){
+    & $java -cp $out $n
+    if($LASTEXITCODE -ne 0){throw "Mathematical test failed: $n"}
+  }
+  $stubs=@(Get-ChildItem 'engine-tests\android-stubs' -Recurse -Filter '*.java' | ForEach-Object FullName)
+  & $javac --release 17 -encoding UTF-8 -d $ui @stubs
+  if($LASTEXITCODE -ne 0){throw 'Android stub compilation failed'}
+  $sources=@(Get-ChildItem 'app\src\main\java' -Recurse -Filter '*.java' | ForEach-Object FullName)
+  & $javac --release 17 -encoding UTF-8 -cp $ui -d $ui @sources
+  if($LASTEXITCODE -ne 0){throw 'Production Android Java source compilation failed'}
+  foreach($n in @('V42129SafeImportUiTest','V42128QrAndAdvancedUiTest','V42127OriginalModelSetupUiTest','V42126PhysicalInputOutputUiTest')){
+    & $javac --release 17 -encoding UTF-8 -cp $ui -d $ui "engine-tests\$n.java"
+    if($LASTEXITCODE -ne 0){throw "UI compilation failed: $n"}
+    & $java -cp $ui $n
+    if($LASTEXITCODE -ne 0){throw "UI test failed: $n"}
+  }
+  if($IncludeInherited){
+    foreach($n in @('CWRegressionTest','V420CommercialTest','V4203CommercialDisplayAndKeyTest','V4204CommercialContinuationAndCorrectionTest','V42124PhasePortraitTest','V42123GraphMathTest','V42122EngineeringTest')){
+      & $javac --release 17 -encoding UTF-8 -cp $out -d $out "engine-tests\$n.java"
+      if($LASTEXITCODE -ne 0){throw "Inherited math compilation failed: $n"}
+      & $java -cp $out $n
+      if($LASTEXITCODE -ne 0){throw "Inherited math test failed: $n"}
+    }
+    foreach($n in @('V4211PhysicalSubmenuUiTest','V4184LcdMenuOverlayUiTest','V4203CommercialDisplayUiTest','V4207CommercialKeypadLayoutUiTest','V4213FourModeAcceptanceAudit','V42125UniversalFeedbackTest','V42124AdvancedUiTest')){
+      & $javac --release 17 -encoding UTF-8 -cp $ui -d $ui "engine-tests\$n.java"
+      if($LASTEXITCODE -ne 0){throw "Inherited UI compilation failed: $n"}
+      & $java -cp $ui $n
+      if($LASTEXITCODE -ne 0){throw "Inherited UI test failed: $n"}
+    }
+  }
+  $py=Get-Command py -ErrorAction SilentlyContinue
+  if($py){$python='py';$pythonArgs=@('-3')}else{$python='python';$pythonArgs=@()}
+  & $python @pythonArgs 'scripts\check_v42128_fidelity.py'
+  if($LASTEXITCODE -ne 0){throw 'Model-specific source fidelity check failed'}
+  & $python @pythonArgs 'scripts\verify_v42129_manifest.py'
+  if($LASTEXITCODE -ne 0){throw 'Package source integrity check failed'}
+  Write-Host 'PASS: v4.21.29 Advanced sensitivity, safe workspace import, inherited model fidelity and source integrity PASS. APK/device acceptance separate.'
+} finally {Pop-Location}

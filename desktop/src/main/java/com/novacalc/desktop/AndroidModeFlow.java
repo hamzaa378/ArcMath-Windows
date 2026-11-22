@@ -1,0 +1,1321 @@
+package com.novacalc.desktop;
+
+import com.novacalc.app.math.*;
+import java.util.*;
+import java.util.function.*;
+
+/**
+ * UI-independent adaptation of the physical workflows in Android MainActivity.
+ * The Android math classes own editable grids, tables and calculations.
+ * Rendering is performed by the existing LCD face; no second expression parser.
+ */
+final class AndroidModeFlow {
+    enum Stage { MENU, FORM, GRID, TABLE, SHEET, SHEET_PICK, SHEET_GRAB, DIST_LIST, MATHBOX_TABLE, RESULT, EXPRESSION, VECTOR_HINT }
+    interface GridFinish { String[] finish(double[][] values); }
+    interface FormFinish { String[] finish(String[] values); }
+    static final class Menu {
+        final String title; final String[] entries; final IntConsumer action; int selected;
+        Menu(String title,String[] entries,IntConsumer action){this.title=title;this.entries=entries;this.action=action;}
+    }
+    private final DesktopModel model;
+    private final String mode;
+    private Stage stage;
+    private Menu menu;
+    private final Deque<Menu> menuParents=new ArrayDeque<>();
+    private CalculatorGrid grid;
+    private GridFinish gridFinish;
+    private String gridTitle;
+    private NumberTable numberTable;
+    private String tableEditing="";
+    private boolean tableTyping;
+    private String fFunction="",gFunction="";
+    private int tableType=NumberTable.BOTH;
+    private double tableStart=1,tableEnd=5,tableStep=1;
+    private String formTitle;
+    private String[] formNames={},formValues={};
+    private int formIndex;
+    private boolean formTyping;
+    private boolean formRequiresExecuteRow;
+    private int formCaret;
+    private FormFinish formFinish;
+    private Runnable formBack;
+    private final Map<String,double[][]> matrices;
+    private final Map<String,double[]> vectors;
+    private final SheetMath sheet=new SheetMath();
+    private int sheetRow,sheetCol;
+    private boolean showSheetFormula=true; // Android defaults Show Cell to Formula
+    // Android Spreadsheet paste/Grab are keypad-driven selections in the LCD,
+    // never separate source/destination entry forms.
+    private String sheetPasteFrom="";
+    private boolean sheetPasteCut;
+    private int grabRow,grabCol;
+    private Stage catalogReturnStage;
+    private DistributionList distribution;
+    private int distributionKind;
+    private String[] pages={};
+    private int page;
+    private int horizontalOffset;
+    private String notice="";
+    private String expr="";
+    private BaseNMath.Base base=BaseNMath.Base.DEC;
+    private CWMath.Simulation simulation;
+    private MathBoxTable mathBoxTable;
+    private int sameResult;
+    private boolean dice=true;
+    private int units=2,trials=20;
+    private String previousTitle="";
+    private Stage previousStage;
+    private final Map<String,String> savedParameters=new HashMap<>();
+    // Keep Distribution parameters isolated from Solver/Table/Spreadsheet forms.
+    private final Map<String,String> distributionParametersMemory;
+    private String solverEquation="";
+    private String solverTarget="x";
+    private double solverGuess;
+    private double solverIteration=Double.NaN;
+    private EquationSolver.Result solverLast;
+    private boolean solverResult;
+
+    AndroidModeFlow(DesktopModel model){
+        this.model=model;mode=model.mode();sheet.setAngle(model.angle());
+        this.matrices=model.storedMatrices;this.vectors=model.storedVectors;
+        this.distributionParametersMemory=model.distributionParameterMemory;
+        this.fFunction=model.tableF;this.gFunction=model.tableG;
+        this.tableType=model.tableType;
+        this.tableStart=model.tableStart;this.tableEnd=model.tableEnd;this.tableStep=model.tableStep;
+        this.numberTable=model.storedNumberTable;
+        switch(mode){
+            case "TABLE":case "Table":openTable();break;
+            case "EQN":case "Equation":equations();break;
+            case "MATRIX":case "Matrix":matrixEntry();break;
+            case "VECTOR":case "Vector":vectorEntry();break;
+            case "Spreadsheet":stage=Stage.SHEET;break;
+            case "Distribution":distributionEntry();break;
+            case "Inequality":inequality();break;
+            case "Ratio":ratio();break;
+            case "Math Box":mathBox();break;
+            case "BASE-N":case "Base-N":stage=Stage.EXPRESSION;break;
+            default:stage=Stage.EXPRESSION;
+        }
+    }
+    Stage stage(){return stage;}
+    boolean isCwProfile(){return cw();}
+    CalculatorGrid grid(){return grid;}
+    NumberTable numberTable(){return numberTable;}
+    SheetMath sheet(){return sheet;}
+    /** Android Enhanced > Spreadsheet extras > Copy/Fill: reuse the same
+     * SheetMath instance, form transitions and EXE navigation. */
+    void enhancedCopyFill(){
+        if(!model.enhanced()||!"Spreadsheet".equals(mode))
+            throw new IllegalStateException("Enhanced Spreadsheet required");
+        menu("COPY / FILL",choice->{
+            if(choice==0){
+                form("Copy cell",new String[]{"Source","Destination"},
+                    new String[]{"B1","B2"},v->{
+                        sheet.copy(v[0],v[1]);stage=Stage.SHEET;return null;
+                    });
+            }else{
+                form("Fill range",new String[]{"Source","Bottom-right"},
+                    new String[]{"B1","B5"},v->{
+                        sheet.fill(v[0],v[1]);stage=Stage.SHEET;return null;
+                    });
+            }
+        },"Copy relative formula","Fill from cell");
+    }
+    boolean deleteSelectedSpreadsheetCell(){
+        if(stage!=Stage.SHEET)return false;
+        sheet.put(sheetAddress(),"");return true;
+    }
+    DistributionList distributionList(){return distribution;}
+    String notice(){return notice;}
+    String[] resultPages(){return pages.clone();}
+    String fullText(){
+        if(stage==Stage.RESULT)return String.join("\n",pages);
+        if(stage==Stage.MATHBOX_TABLE){
+            StringBuilder out=new StringBuilder("MATH BOX\n");
+            for(int c=0;c<mathBoxTable.columns();c++)out.append(mathBoxTable.heading(c)).append('\t');
+            for(int r=0;r<mathBoxTable.rows();r++){
+                out.append('\n');for(int c=0;c<mathBoxTable.columns();c++)out.append(mathBoxTable.value(r,c)).append('\t');
+            }
+            return out.toString();
+        }
+        StringBuilder b=new StringBuilder(view().title).append('\n');
+        for(String line:view().lines)b.append(line).append('\n');
+        return b.toString();
+    }
+    private boolean cw(){return model.cwLayout();}
+    private void menu(String title,String[] entries,IntConsumer action){
+        if(stage==Stage.MENU&&menu!=null)menuParents.push(menu);
+        menu=new Menu(title,entries,action);stage=Stage.MENU;
+    }
+    private void menu(String title,IntConsumer action,String... entries){menu(title,entries,action);}
+    private void result(String title,String... text){
+        previousStage=stage;previousTitle=title;
+        pages=text.clone();page=0;horizontalOffset=0;stage=Stage.RESULT;
+    }
+    private void form(String title,String[] labels,String[] initial,FormFinish done){
+        formTitle=title;formNames=labels.clone();formValues=initial.clone();formIndex=0;formTyping=false;formCaret=formValues.length==0?0:formValues[0].length();formFinish=done;
+        // Android uses an Execute row only for parameter screens; ordinary
+        // Spreadsheet cells / equation entries commit with a single EXE.
+        formRequiresExecuteRow=title.startsWith("SOLVER • Initial Value")||
+            title.startsWith("TABLE • Range")||title.startsWith("ES • TABLE")||
+            title.startsWith("DISTRIBUTION •")||title.startsWith("Fill Value")||
+            title.startsWith("Fill Formula");
+        formBack=()->{if(numberTable!=null&&isTable())stage=Stage.TABLE;
+                     else if(mode.equals("Spreadsheet"))stage=Stage.SHEET;
+                     else if(distribution!=null)stage=Stage.DIST_LIST;
+                     else if(menu!=null)stage=Stage.MENU;};
+        stage=Stage.FORM;
+    }
+    private void grid(String title,CalculatorGrid editor,GridFinish done){
+        gridTitle=title;grid=editor;gridFinish=done;stage=Stage.GRID;
+    }
+    private String fmt(double x){return model.format().format(x);}
+    private double val(String raw){
+        Complex x=Expression.eval(raw,model.angle(),model.variables());
+        if(!x.finite()||Math.abs(x.im)>1e-10)throw new IllegalArgumentException("Finite real value required");
+        return x.re;
+    }
+    private String token(String key){
+        switch(key){
+            case "×":return "*";case "÷":return "/";case "−":case "(-)":return "-";
+            case "x²":return "^2";case "xʸ":return "^";case "√":return "sqrt(";
+            case "log□":return "logb(";case "log":return "log(";case "ln":return "ln(";
+            case "×10ˣ":return "E";case "a b/c":return "/";
+            case "sin":case "cos":case "tan":return key+"(";
+            case "π":return "π";case "Ans":return "ans";
+            default:return key.length()==1&&"0123456789.,;:=()^-+*/%xyzABCDEF".contains(key)?key:null;
+        }
+    }
+    private boolean selectKey(String key){return key.equals("EXE")||key.equals("OK")||(!cw()&&key.equals("="));}
+    private boolean arrows(String key){return Arrays.asList("UP","DOWN","LEFT","RIGHT").contains(key);}
+    /** Insert a CATALOG-selected token into the active Android-derived editor. */
+    void insertCatalogText(String text){
+        if(text==null||text.isEmpty())return;
+        switch(stage){
+            case FORM:
+                formInsert(text);break;
+            case GRID:grid.insert(text);break;
+            case TABLE:tableEditing+=text;tableTyping=true;break;
+            case EXPRESSION:expr+=text;break;
+            default:notice="CATALOG token cannot be inserted into this screen";break;
+        }
+    }
+    void press(String key){
+        notice="";
+        try{act(key);}catch(RuntimeException problem){notice="ERROR: "+problem.getMessage();}
+    }
+    private void act(String key){
+        // Direct menu selection is an automated/UI-tap action, not a physical
+        // numeric shortcut. Production CW digit keys are intentionally ignored.
+        if(key.startsWith("MENU_PICK:")&&stage==Stage.MENU&&menu!=null){
+            int selected=Integer.parseInt(key.substring("MENU_PICK:".length()));
+            if(selected>=0&&selected<menu.entries.length)menu.action.accept(selected);
+            return;
+        }
+        if("SHEET_GRAB".equals(key)&&stage==Stage.FORM&&mode.equals("Spreadsheet")){
+            grabRow=sheetRow;grabCol=sheetCol;stage=Stage.SHEET_GRAB;return;
+        }
+        if("BACK".equals(key)){back();return;}
+        if("ON".equals(key))return;
+        switch(stage){
+            case MENU:menuKey(key);return;
+            case FORM:formKey(key);return;
+            case GRID:gridKey(key);return;
+            case TABLE:tableKey(key);return;
+            case SHEET:sheetKey(key);return;
+            case SHEET_PICK:sheetPickerKey(key);return;
+            case SHEET_GRAB:sheetGrabKey(key);return;
+            case DIST_LIST:distributionKey(key);return;
+            case MATHBOX_TABLE:if(arrows(key))mathBoxTable.move(key);return;
+            case RESULT:resultKey(key);return;
+            case VECTOR_HINT:
+                if(mode.equals("Matrix")){
+                    if("VARIABLE".equals(key)||"TOOLS".equals(key)||selectKey(key))matrixRegisters();
+                }else if("TOOLS".equals(key)&&cw()){
+                    // Actual Android CW VECTOR TOOLS: unlike VARIABLE, TOOLS has
+                    // a three-choice launcher and must not directly list VctA–D.
+                    menu("VECTOR • TOOLS",i->{
+                        if(i==0)vectorRegisters();
+                        else if(i==1)vectorOperations();
+                        else showVectorRegisterValues();
+                    },"Define Vector","Vector Calc","View registers");
+                }else if("VARIABLE".equals(key)||selectKey(key))vectorRegisters();
+                return;
+            case EXPRESSION:expressionKey(key);return;
+        }
+    }
+    void back(){
+        notice="";
+        switch(stage){
+            case MENU:
+                if(mode.equals("Equation")&&menu!=null&&menu.title.equals("Solve Target")){
+                    solverEquationEntry();break;
+                }
+                if(!menuParents.isEmpty())menu=menuParents.pop();
+                else if(isTable()&&numberTable!=null)stage=Stage.TABLE;
+                else if(mode.equals("Spreadsheet"))stage=Stage.SHEET;
+                else if(distribution!=null)stage=Stage.DIST_LIST;
+                else stage=Stage.EXPRESSION;
+                break;
+            case FORM:if(formBack!=null)formBack.run();break;
+            case GRID:
+                if(cw()&&gridTitle.startsWith("RATIO")){ratio();break;}
+                if(cw()&&gridTitle.startsWith("INEQUALITY")){inequality();break;}
+                if(cw()&&(gridTitle.startsWith("POLYNOMIAL")||gridTitle.contains("UNKNOWNS"))){
+                    boolean simul=gridTitle.contains("UNKNOWNS");
+                    equations();menuKey(simul?"1":"2");break;
+                }
+                stage=Stage.MENU;break;
+            case TABLE:if(cw())tableTools();break;
+            case SHEET:break;
+            case SHEET_PICK:sheetPasteFrom="";sheetPasteCut=false;stage=Stage.SHEET;break;
+            case SHEET_GRAB:sheetRow=grabRow;sheetCol=grabCol;stage=Stage.FORM;break;
+            case DIST_LIST:distributionEntry();break;
+            case MATHBOX_TABLE:stage=Stage.MENU;break;
+            case RESULT:
+                if(solverResult&&mode.equals("Equation")){
+                    solverResult=false;solverInitialValue();break;
+                }
+                if(isTable()&&numberTable!=null)stage=Stage.TABLE;
+                else if(mode.equals("Spreadsheet"))stage=Stage.SHEET;
+                else if(distribution!=null)stage=Stage.DIST_LIST;
+                else if(grid!=null)stage=Stage.GRID;
+                else if(formNames.length>0)stage=Stage.FORM;
+                else if(menu!=null)stage=Stage.MENU;
+                break;
+            case EXPRESSION:break;
+            case VECTOR_HINT:break;
+        }
+    }
+    private void menuKey(String key){
+        // Android's physical CW uses cursor + EXE, NEVER numbered menu keys.
+        // LEFT returns to the parent; RIGHT opens only items marked as children.
+        // Statistics menus clamp their cursor; other device menus wrap.
+        if("AC".equals(key)||"HOME".equals(key)){
+            menuParents.clear();menu=null;
+            if(isTable()&&numberTable!=null)stage=Stage.TABLE;
+            else if(mode.equals("Spreadsheet"))stage=Stage.SHEET;
+            else if(distribution!=null)stage=Stage.DIST_LIST;
+            else stage=Stage.EXPRESSION;
+            return;
+        }
+        if("LEFT".equals(key)&&cw()){back();return;}
+        if("UP".equals(key)||"DOWN".equals(key)||(!cw()&&(key.equals("LEFT")||key.equals("RIGHT")))){
+            int delta=key.equals("UP")||key.equals("LEFT")?-1:1;
+            boolean wrap=!menu.title.toUpperCase(Locale.ROOT).contains("STAT");
+            menu.selected=wrap?Math.floorMod(menu.selected+delta,menu.entries.length):
+                Math.max(0,Math.min(menu.entries.length-1,menu.selected+delta));
+            return;
+        }
+        if("RIGHT".equals(key)&&cw()){
+            if(!PhysicalMenus.cwCanOpenWithRight(menu.title,menu.selected))return;
+        }else if(!selectKey(key)&&(!(!cw()&&key.matches("[1-9]"))||cw()))return;
+        int index=selectKey(key)||"RIGHT".equals(key)?menu.selected:Integer.parseInt(key)-1;
+        if(index<0||index>=menu.entries.length)return;
+        Menu active=menu;
+        // Android menu selection saves the parent screen only for nested menus.
+        stage=Stage.MENU;active.action.accept(index);
+    }
+    private void formInsert(String text){
+        if(formIndex>=formValues.length||text==null||text.isEmpty())return;
+        String before=formValues[formIndex];
+        if(!formTyping){before="";formCaret=0;formTyping=true;}
+        int caret=Math.max(0,Math.min(before.length(),formCaret));
+        formValues[formIndex]=before.substring(0,caret)+text+before.substring(caret);
+        formCaret=caret+text.length();
+    }
+    private void formKey(String key){
+        if("CATALOG".equals(key)&&mode.equals("Spreadsheet")){openSheetFormCatalog();return;}
+        if("UP".equals(key)||"DOWN".equals(key)){
+            if(key.equals("UP"))formIndex=Math.max(0,formIndex-1);
+            else formIndex=Math.min(formValues.length,formIndex+1);
+            if(formIndex<formValues.length)formCaret=formValues[formIndex].length();
+            return;
+        }
+        if(selectKey(key)){
+            if(mode.equals("Equation")&&formTitle.equals("SOLVER • Equation")){
+                for(int i=0;i<formValues.length;i++)savedParameters.put(formNames[i],formValues[i]);
+                formFinish.finish(formValues.clone());return;
+            }
+            if(formIndex<formValues.length-1){formIndex++;formTyping=false;formCaret=formValues[formIndex].length();return;}
+            if(formIndex==formValues.length-1&&formRequiresExecuteRow){formIndex=formValues.length;return;}
+            for(int i=0;i<formValues.length;i++)savedParameters.put(formNames[i],formValues[i]);
+            String[] r=formFinish.finish(formValues.clone());
+            if(r!=null&&r.length>0)result(formTitle,r);
+            return;
+        }
+        if(formIndex>=formValues.length)return;
+        if("LEFT".equals(key)||"RIGHT".equals(key)){
+            formTyping=true;
+            int at=Math.max(0,Math.min(formValues[formIndex].length(),formCaret));
+            formCaret=key.equals("LEFT")?Math.max(0,at-1):Math.min(formValues[formIndex].length(),at+1);
+            return;
+        }
+        if(key.equals("AC")){formValues[formIndex]="";formCaret=0;formTyping=true;return;}
+        if(key.equals("DEL")){
+            formTyping=true;
+            String before=formValues[formIndex];
+            int at=Math.max(0,Math.min(before.length(),formCaret));
+            if(at>0){
+                formValues[formIndex]=before.substring(0,at-1)+before.substring(at);
+                formCaret=at-1;
+            }
+            return;
+        }
+        String t=token(key);if(t!=null)formInsert(t);
+    }
+    private void gridKey(String key){
+        if(arrows(key)){grid.move(key);return;}
+        if(selectKey(key)){
+            boolean cwCoefficients=cw()&&(gridTitle.contains("UNKNOWNS")||gridTitle.startsWith("POLYNOMIAL")||gridTitle.startsWith("INEQUALITY"));
+            // Android's CW coefficient editor stores the last draft first.
+            if(cwCoefficients&&grid.editing()&&grid.row()==grid.rows-1&&grid.column()==grid.columns-1){
+                grid.commit();return;
+            }
+            if(grid.advance()){
+                String[] r=gridFinish.finish(grid.values(this::val));
+                if(r!=null)result(gridTitle,r);
+            }
+            return;
+        }
+        if(key.equals("DEL")){grid.delete();return;}
+        if(key.equals("AC")){
+            if(cw()&&gridTitle.startsWith("RATIO"))grid.fillAll("1");
+            else if(cw()&&(gridTitle.contains("UNKNOWNS")||gridTitle.startsWith("POLYNOMIAL")||gridTitle.startsWith("INEQUALITY")))grid.clearAll();
+            else grid.clearCell();
+            return;
+        }
+        String t=token(key);if(t!=null)grid.insert(t);
+    }
+    private void resultKey(String key){
+        if(solverResult&&mode.equals("Equation")){
+            if("BACK".equals(key)||"LEFT".equals(key)){
+                solverResult=false;solverInitialValue();return;
+            }
+            if(selectKey(key)||"AC".equals(key)){
+                solverResult=false;solverEquationEntry();return;
+            }
+        }
+        if("UP".equals(key))page=Math.max(0,page-1);
+        else if("DOWN".equals(key))page=Math.min(pages.length-1,page+1);
+        else if("LEFT".equals(key))horizontalOffset=Math.max(0,horizontalOffset-10);
+        else if("RIGHT".equals(key))horizontalOffset+=10;
+        else if(selectKey(key)||key.equals("AC"))back();
+    }
+    private void expressionKey(String key){
+        if(cw()){
+            if("FORMAT".equals(key)){
+                // Follow the actual Android BaseNCalculator.cycle() order.
+                switch(base){
+                    case DEC:base=BaseNMath.Base.HEX;break;
+                    case HEX:base=BaseNMath.Base.BIN;break;
+                    case BIN:base=BaseNMath.Base.OCT;break;
+                    default:base=BaseNMath.Base.DEC;break;
+                }
+                expr="";return;
+            }
+            // Actual CW Base-N consumes TOOLS/FUNCTION/VARIABLE without
+            // displaying the unrelated desktop base-selection menu.
+            if("TOOLS".equals(key)||"FUNCTION".equals(key)||"VARIABLE".equals(key))return;
+            if("CATALOG".equals(key)){
+                menu("BASE-N • CATALOG",i->{
+                    if(i==0)menu("BASE-N • Hex Value",j->{expr+="ABCDEF".charAt(j);stage=Stage.EXPRESSION;},
+                        "A","B","C","D","E","F");
+                    else if(i==1)menu("BASE-N • Base Prefix",j->{expr+=new String[]{"d(","h(","b(","o("}[j];stage=Stage.EXPRESSION;},
+                        "Decimal(d)","Hexadecimal(h)","Binary(b)","Octal(o)");
+                    else menu("BASE-N • Logic Operation",j->{expr+=j==0?"Neg(":j==1?"Not(":
+                        " "+new String[]{"and","or","xor","xnor"}[j-2]+" ";stage=Stage.EXPRESSION;},
+                        "Neg","Not","and","or","xor","xnor");
+                },"Hex Value","Base Prefix","Logic Operation");return;
+            }
+        }
+        if("BASE".equals(key)||(!cw()&&"TOOLS".equals(key))){
+            menu("BASE-N",i->{base=new BaseNMath.Base[]{BaseNMath.Base.DEC,BaseNMath.Base.HEX,BaseNMath.Base.BIN,BaseNMath.Base.OCT}[i];stage=Stage.EXPRESSION;},"DEC","HEX","BIN","OCT");return;
+        }
+        if(!cw()){
+            // Original ES changes bases through printed x²/xʸ/log/ln keys.
+            if("x²".equals(key)){base=BaseNMath.Base.DEC;return;}
+            if("xʸ".equals(key)){base=BaseNMath.Base.HEX;return;}
+            if("log".equals(key)){base=BaseNMath.Base.BIN;return;}
+            if("ln".equals(key)){base=BaseNMath.Base.OCT;return;}
+        }
+        if(key.equals("AC")){expr="";return;}
+        if(key.equals("DEL")){if(!expr.isEmpty())expr=expr.substring(0,expr.length()-1);return;}
+        if(selectKey(key)){
+            int n=BaseNPhysical.evaluate(expr,base,cw());
+            result("BASE-N",base+": "+BaseNPhysical.pad(n,base,cw()),"DEC: "+BaseNPhysical.pad(n,BaseNMath.Base.DEC,cw()),
+                "BIN: "+BaseNPhysical.pad(n,BaseNMath.Base.BIN,cw()),"HEX: "+BaseNPhysical.pad(n,BaseNMath.Base.HEX,cw()));return;
+        }
+        String t=token(key);if(t!=null)expr+=t;
+    }
+
+    // TABLE: Android ES form sequence; Android CW opens editable NumberTable with 4 blank rows.
+    private boolean isTable(){return mode.equals("TABLE")||mode.equals("Table");}
+    private void openTable(){
+        if(cw()){
+            if(numberTable==null)blankTable();stage=Stage.TABLE;
+        }else{
+            tableType=NumberTable.F_ONLY;
+            form("ES • TABLE",new String[]{"f(x)","Start?","End?","Step?"},
+                 new String[]{fFunction,fmt(tableStart),fmt(tableEnd),fmt(tableStep)},v->{
+                     Expression.eval(v[0],model.angle(),Map.of("x",Complex.real(1)));
+                     double a=val(v[1]),b=val(v[2]),step=val(v[3]);
+                     TableRange.values(a,b,step,false,NumberTable.F_ONLY,TableDisplayOptions.maximumRows(false,NumberTable.F_ONLY,0));
+                     fFunction=v[0];tableStart=a;tableEnd=b;tableStep=step;refreshTable();stage=Stage.TABLE;return null;
+                 });
+        }
+    }
+    private int tableLimit(){return model.tableLimit(tableType);}
+    private void rememberTable(){
+        model.storedNumberTable=numberTable;model.tableF=fFunction;model.tableG=gFunction;
+        model.tableType=tableType;model.tableStart=tableStart;model.tableEnd=tableEnd;model.tableStep=tableStep;
+    }
+    private void blankTable(){
+        String[][] rows=new String[4][tableType==NumberTable.BOTH?3:2];
+        for(String[] row:rows)Arrays.fill(row,"");
+        numberTable=new NumberTable(rows,tableType);rememberTable();
+    }
+    private String evalTable(String expression,double x){
+        if(expression.isEmpty())return "";
+        try{
+            Map<String,Complex> v=new HashMap<>(model.variables());v.put("x",Complex.real(x));
+            return model.format().complex(Expression.eval(expression,model.angle(),v));
+        }catch(RuntimeException error){return "ERROR";}
+    }
+    private String[] tableRow(double x){
+        if(tableType==NumberTable.BOTH)return new String[]{fmt(x),evalTable(fFunction,x),evalTable(gFunction,x)};
+        return new String[]{fmt(x),evalTable(tableType==NumberTable.G_ONLY?gFunction:fFunction,x)};
+    }
+    private void refreshTable(){
+        double[] xs=TableRange.values(tableStart,tableEnd,tableStep,cw(),tableType,tableLimit());
+        String[][] rows=new String[xs.length][];
+        for(int i=0;i<xs.length;i++)rows[i]=tableRow(xs[i]);
+        numberTable=new NumberTable(rows,tableType);rememberTable();
+    }
+    private void autoAppendTableRow(){
+        if(!cw()||numberTable.rows()>=tableLimit())return;
+        int r=numberTable.row();
+        if(r!=numberTable.rows()-1||numberTable.value(r,0).isEmpty())return;
+        numberTable.insertRow(numberTable.rows(),new String[numberTable.columns()],tableLimit());
+        numberTable.select(r,0);
+    }
+    private void editTableCell(String firstKey){
+        if(numberTable.col()!=0||!cw())return;
+        if(firstKey!=null){if(!tableTyping){tableEditing="";tableTyping=true;}tableEditing+=firstKey;}
+        else {tableEditing=numberTable.value(numberTable.row(),0);tableTyping=true;}
+    }
+    private void commitTableCell(){
+        if(!tableTyping)return;
+        int row=numberTable.row();
+        numberTable.replaceRow(row,tableEditing.trim().isEmpty()?new String[numberTable.columns()]:tableRow(val(tableEditing)));
+        tableTyping=false;tableEditing="";autoAppendTableRow();
+    }
+    private void tableKey(String key){
+        if(key.equals("TOOLS")){commitTableCell();tableTools();return;}
+        if(key.equals("CATALOG")&&cw()){
+            commitTableCell();tableStoreCatalog();return;
+        }
+        if(key.equals("AC")&&cw()){fFunction="";gFunction="";blankTable();return;}
+        if(key.equals("DEL")&&cw()){
+            if(tableTyping){if(!tableEditing.isEmpty())tableEditing=tableEditing.substring(0,tableEditing.length()-1);}
+            else numberTable.deleteRow(numberTable.row());return;
+        }
+        if(arrows(key)){commitTableCell();numberTable.move(key);return;}
+        if(selectKey(key)){
+            if(tableTyping){commitTableCell();numberTable.move("DOWN");}
+            else if(cw()&&numberTable.col()==0)editTableCell(null);
+            return;
+        }
+        if(!cw())return;
+        String t=token(key);
+        if(t!=null&&numberTable.col()==0)editTableCell(t);
+    }
+    /** Android 4.21.31: tapping the f(x) or g(x) column header opens
+     * its function editor directly. The normal TOOLS route is unaffected. */
+    boolean touchTableHeader(int column){
+        if(!cw()||!isTable()||stage!=Stage.TABLE||numberTable==null||
+           column<0||column>=numberTable.columns())return false;
+        String header=numberTable.header(column);
+        if(!"f(x)".equals(header)&&!"g(x)".equals(header))return false;
+        boolean f="f(x)".equals(header);
+        form("Define "+header,new String[]{"Expression"},
+            new String[]{f?fFunction:gFunction},v->{
+                if(f)fFunction=v[0];else gFunction=v[0];
+                rememberTable();stage=Stage.TABLE;return null;
+            });
+        return true;
+    }
+    /** CW Table cell CATALOG is Store, not the general function catalog. */
+    private void tableStoreCatalog(){
+        menu("CATALOG",i->menu("A=",j->menu("Store",k->{
+            String value=numberTable.value(numberTable.row(),numberTable.col());
+            if(value.isEmpty()||"ERROR".equals(value))throw new IllegalArgumentException("Select a numeric cell");
+            Complex parsed=Expression.eval(value,model.angle(),model.variables());
+            model.storeVariable(new String[]{"A","B","C","D","E","F","x","y","z"}[k],parsed);
+            stage=Stage.TABLE;
+        },"A","B","C","D","E","F","x","y","z"),"Store"),"A=");
+    }
+    private void tableTools(){
+        menu("TABLE • TOOLS",i->{
+            switch(i){
+                case 0:form("TABLE • Range",new String[]{"Start","End","Step"},
+                    new String[]{fmt(tableStart),fmt(tableEnd),fmt(tableStep)},v->{
+                        double a=val(v[0]),b=val(v[1]),step=val(v[2]);
+                        TableRange.values(a,b,step,true,tableType,tableLimit());
+                        tableStart=a;tableEnd=b;tableStep=step;refreshTable();stage=Stage.TABLE;return null;
+                    });break;
+                case 1:menu("Define f(x)/g(x)",which->form("Define "+(which==0?"f(x)":"g(x)"),new String[]{"Expression"},
+                    new String[]{which==0?fFunction:gFunction},v->{
+                        if(which==0)fFunction=v[0];else gFunction=v[0];
+                        rememberTable();stage=Stage.TABLE;return null;
+                    }),"Define f(x)","Define g(x)");break;
+                case 2:menu("TABLE • Table Type",which->{tableType=which;blankTable();stage=Stage.TABLE;},"f(x)/g(x)","f(x)","g(x)");break;
+                case 3:menu("TABLE • Edit",which->{
+                    if(which==0)numberTable.insertRow(numberTable.row(),new String[numberTable.columns()],tableLimit());
+                    else blankTable();stage=Stage.TABLE;
+                },"Insert Row","Delete All");break;
+                case 4:
+                    for(int r=0;r<numberTable.rows();r++){
+                        String x=numberTable.value(r,0);
+                        if(!x.isEmpty())numberTable.replaceRow(r,tableRow(val(x)));
+                    }stage=Stage.TABLE;break;
+            }
+        },"Table Range","Define f(x)/g(x)","Table Type","Edit","Recalculate");
+    }
+
+    // EQUATION: same ES TYPE and CW Simul/Polynomial/Solver menus as Android.
+    private void equations(){
+        if(cw()){
+            menu("EQUATION",i->{
+                if(i==0)menu("SIMUL EQUATION",j->linear(j+2),"2 Unknowns","3 Unknowns","4 Unknowns");
+                else if(i==1)menu("POLYNOMIAL",j->polynomial(j+2),"ax²+bx+c=0","ax³+bx²+cx+d=0","ax⁴+bx³+cx²+dx+e=0");
+                else solver();
+            },"Simul Equation","Polynomial","Solver");
+        }else{
+            menu("EQN • TYPE",i->{
+                if(i==0)linear(2);else if(i==1)linear(3);else if(i==2)polynomial(2);else polynomial(3);
+            },"aX+bY=c","aX+bY+cZ=d","aX²+bX+c=0","aX³+bX²+cX+d=0");
+        }
+    }
+    private void linear(int n){
+        String[] headings=Arrays.copyOf(new String[]{"a","b","c","d","e"},n+1);
+        CalculatorGrid editor=new CalculatorGrid(n,headings);
+        grid(n+" UNKNOWNS • COEFFICIENTS",editor,a->{
+            double[][] lhs=new double[n][n];double[] rhs=new double[n];
+            for(int r=0;r<n;r++){System.arraycopy(a[r],0,lhs[r],0,n);rhs[r]=a[r][n];}
+            EquationMath.Solution s=EquationMath.solve(lhs,rhs);
+            if(s.type==EquationMath.Solution.Type.NONE)return new String[]{"No Solution"};
+            if(s.type==EquationMath.Solution.Type.INFINITE)return new String[]{"Infinite Solution"};
+            String[] exact=cw()?CwCoefficientScreen.exactLinear(editor,s.values,false):null;
+            String[] p=new String[n];for(int i=0;i<n;i++)p[i]=new String[]{"x","y","z","w"}[i]+" = "+
+                (exact!=null?exact[i]:fmt(s.values[i]));
+            return p;
+        });
+    }
+    private void polynomial(int degree){
+        String[] names=Arrays.copyOf(new String[]{"a","b","c","d","e"},degree+1);
+        grid("POLYNOMIAL • DEGREE "+degree,new CalculatorGrid(1,names),values->{
+            Complex[] roots=PolynomialMath.roots(values[0]);
+            return PolynomialResultSequence.compose(values[0],roots,cw(),this::fmt);
+        });
+    }
+    // CW Solver follows MainActivity's equation -> variables actually present ->
+    // initial value -> result / Can't Solve -> Continue or Exit workflow.
+    private void solver(){solverLast=null;solverEquationEntry();}
+    private void solverEquationEntry(){
+        form("SOLVER • Equation",new String[]{"Enter an equation"},new String[]{solverEquation},v->{
+            String equation=v[0].trim();
+            if(equation.isEmpty())throw new IllegalArgumentException("Enter equation");
+            long equalCount=equation.chars().filter(ch->ch=='=').count();
+            if(equalCount>1||equation.startsWith("=")||equation.endsWith("="))
+                throw new IllegalArgumentException("Syntax ERROR: expected one equality");
+            if(EquationSolver.variables(equation).length==0)
+                throw new IllegalArgumentException("Variable ERROR: enter A-F or x/y/z");
+            solverEquation=equation;solverTargetMenu();return null;
+        });
+    }
+    private void solverTargetMenu(){
+        String[] available=EquationSolver.variables(solverEquation);
+        if(available.length==0)throw new IllegalArgumentException("Variable ERROR");
+        menu("Solve Target",available,i->{
+            solverTarget=available[i];
+            if(solverLast==null){
+                Complex previous=model.variable(solverTarget);
+                solverGuess=previous==null?0:previous.re;
+            }
+            solverInitialValue();
+        });
+        for(int i=0;i<available.length;i++)if(available[i].equals(solverTarget)){
+            menu.selected=i;break;
+        }
+    }
+    private void solverInitialValue(){
+        form("SOLVER • Initial Value",new String[]{solverTarget+" ="},
+            new String[]{fmt(solverGuess)},v->{
+                solverGuess=val(v[0]);solverSolveFrom(solverGuess,100);return null;
+            });
+    }
+    private void solverSolveFrom(double start,int iterations){
+        EquationSolver.Result solution=EquationSolver.solve(solverEquation,solverTarget,start,
+                    model.angle(),model.variables(),iterations);
+        if(!solution.converged){
+            solverIteration=solution.root;
+            menu("Can't Solve",i->{
+                if(i==0){
+                    if(!Double.isFinite(solverIteration)){solverInitialValue();return;}
+                    solverSolveFrom(solverIteration,100);
+                }else{solverIteration=Double.NaN;solverInitialValue();}
+            },"Continue","Exit");
+            return;
+        }
+        solverIteration=Double.NaN;solverLast=solution;
+        model.storeVariable(solution.variable,Complex.real(solution.root));
+        model.acceptModeScalar(solution.root);
+        solverResult=true;
+        result("SOLVER • RESULT",solution.variable+" = "+fmt(solution.root),
+                  "L-R = "+fmt(solution.residual));
+    }
+
+    // MATRIX / VECTOR: Android register selection, dimension selection and CalculatorGrid.
+    private void matrixEntry(){
+        if(cw()){stage=Stage.VECTOR_HINT;return;}matrixRegisters();
+    }
+    private void vectorEntry(){
+        if(cw()){stage=Stage.VECTOR_HINT;return;}vectorRegisters();
+    }
+    private void matrixRegisters(){
+        int count=cw()?4:3;String[] entries=new String[count+1];
+        for(int i=0;i<count;i++){
+            String name="Mat"+(char)('A'+i);double[][] m=matrices.get(name);
+            entries[i]=name+"  "+(m==null?"None":m.length+"×"+m[0].length);
+        }
+        entries[count]="Matrix Operations";
+        menu(cw()?"MATRIX • VARIABLES":"ES MATRIX • SELECT",entries,i->{
+            if(i==count)matrixOperations();else editMatrix("Mat"+(char)('A'+i));
+        });
+    }
+    private void editMatrix(String name){
+        double[][] old=matrices.get(name);
+        if(old==null)matrixSize(name);
+        else menu(name+" • STORED",i->{
+            if(i==0)matrixGrid(name,old.length,old[0].length,old);
+            else if(i==1)matrixSize(name);
+            else result(name,formatMatrix(old));
+        },"Edit","Define New","View");
+    }
+    private void matrixSize(String name){
+        if(cw())matrixSizeCW(name,2,2);
+        else{
+            String[] sizes=new String[9];
+            for(int r=1;r<=3;r++)for(int c=1;c<=3;c++)sizes[(r-1)*3+c-1]=r+" × "+c;
+            menu(name+" • MATRIX SIZE",sizes,i->matrixGrid(name,i/3+1,i%3+1,null));
+        }
+    }
+    private void matrixSizeCW(String name,int rows,int cols){
+        menu(name+" • MATRIX SIZE?",i->{
+            if(i==0)menu("Rows",j->matrixSizeCW(name,j+1,cols),"1 Row","2 Rows","3 Rows","4 Rows");
+            else if(i==1)menu("Columns",j->matrixSizeCW(name,rows,j+1),"1 Column","2 Columns","3 Columns","4 Columns");
+            else matrixGrid(name,rows,cols,null);
+        },"Rows  "+rows,"Columns  "+cols,"Confirm");
+    }
+    private void matrixGrid(String name,int rows,int cols,double[][] old){
+        String[] headings=new String[cols];for(int j=0;j<cols;j++)headings[j]="C"+(j+1);
+        CalculatorGrid g=new CalculatorGrid(rows,headings);
+        if(old!=null)g.load(old);
+        grid(name+" • MATRIX EDITOR",g,a->{matrices.put(name,MatrixMath.copy(a));return new String[]{name+" stored ("+rows+"×"+cols+")"};});
+    }
+    private String formatMatrix(double[][] m){
+        StringJoiner lines=new StringJoiner("\n");
+        for(double[] row:m){StringJoiner line=new StringJoiner(", ","[", "]");for(double x:row)line.add(fmt(x));lines.add(line.toString());}
+        return lines.toString();
+    }
+    private double[][] resolveMatrix(String source){
+        double[][] stored=matrices.get(source.trim());
+        return stored==null?SavedValues.matrix(source):MatrixMath.copy(stored);
+    }
+    private void matrixOperations(){
+        // Android v4.21.1 opens an in-LCD register selection form for EVERY
+        // matrix operation. Never silently assume MatA / MatB on selection.
+        String[] ops={"A + B","A − B","A × B","det(A)","A⁻¹","transpose(A)","trace(A)","rank(A)","k × A","A^n (0–100)",
+            "Edit MatA","Edit MatB","Edit MatC","Edit MatD (CW)","View stored matrices"};
+        menu("MATRIX • TOOLS",ops,i->{
+            if(i>=10){
+                if(i==14){StringBuilder b=new StringBuilder();for(String id:new String[]{"MatA","MatB","MatC","MatD","MatAns"})
+                    b.append(id).append(": ").append(matrices.containsKey(id)?formatMatrix(matrices.get(id)):"(not stored)").append('\n');
+                    result("SAVED MATRICES",b.toString());return;}
+                if(i==13&&!cw())throw new IllegalArgumentException("MatD requires CW");
+                editMatrix("Mat"+(char)('A'+i-10));return;
+            }
+            final int op=i;
+            String[] labels=i<3?new String[]{"Matrix A (MatA, MatB etc or CSV)","Matrix B"}:
+                i>=8?new String[]{"Matrix A","Scalar / power"}:new String[]{"Matrix A"};
+            String[] defaults=i<3?new String[]{"MatA","MatB"}:
+                i>=8?new String[]{"MatA","2"}:new String[]{"MatA"};
+            form(ops[i],labels,defaults,v->{
+                double[][] a=resolveMatrix(v[0]);
+                double[][] b=op<3?resolveMatrix(v[1]):null;
+                double[][] answer;
+                switch(op){
+                    case 0:answer=MatrixMath.add(a,b);break;
+                    case 1:answer=MatrixMath.subtract(a,b);break;
+                    case 2:answer=MatrixMath.multiply(a,b);break;
+                    case 3:return new String[]{"det(A) = "+fmt(MatrixMath.det(a))};
+                    case 4:answer=MatrixMath.inverse(a);break;
+                    case 5:answer=MatrixMath.transpose(a);break;
+                    case 6:return new String[]{"trace(A) = "+fmt(MatrixMath.trace(a))};
+                    case 7:return new String[]{"rank(A) = "+MatrixMath.rank(a)};
+                    case 8:answer=MatrixMath.scale(a,val(v[1]));break;
+                    case 9:
+                        double exponent=val(v[1]);
+                        if(!Double.isFinite(exponent)||exponent!=Math.rint(exponent)||exponent<0||exponent>100)
+                            throw new IllegalArgumentException("Power must be an integer from 0 to 100");
+                        answer=MatrixMath.power(a,(int)exponent);break;
+                    default:throw new IllegalArgumentException("Matrix operation");
+                }
+                matrices.put("MatAns",MatrixMath.copy(answer));
+                return new String[]{"MatAns =",formatMatrix(answer)};
+            });
+        });
+    }
+    private double[][] requiredMatrix(double[][] value){if(value==null)throw new IllegalArgumentException("Define MatB first");return value;}
+    private void vectorRegisters(){
+        int count=cw()?4:3;String[] entries=new String[count+1];
+        for(int i=0;i<count;i++){
+            String id="Vct"+(char)('A'+i);double[] v=vectors.get(id);
+            entries[i]=id+"  "+(v==null?"None":v.length+"D");
+        }
+        entries[count]="Vector Operations";
+        menu(cw()?"VECTOR • VARIABLES":"ES VECTOR • SELECT",entries,i->{
+            if(i==count)vectorOperations();else editVector("Vct"+(char)('A'+i));
+        });
+    }
+    private void editVector(String name){
+        double[] v=vectors.get(name);
+        if(v==null)vectorDimension(name);
+        else if(cw())menu(name+" • STORED",i->{
+            if(i==0)vectorGrid(name,v.length,v);else if(i==1)vectorDimension(name);
+            else result(name,Arrays.toString(v));
+        },"Edit","Define New","View");
+        else vectorDimension(name);
+    }
+    private void vectorDimension(String name){
+        if(cw())vectorDimensionCW(name,0);
+        else menu(name+" • VECTOR SIZE",i->vectorGrid(name,i+2,null),"2 dimensions","3 dimensions");
+    }
+    private void vectorDimensionCW(String name,int size){
+        // Android's initial menu reads "Dimensions / Confirm". After choosing
+        // 2D or 3D, the confirmation screen displays the chosen dimension.
+        final boolean initial=size==0;
+        menu(name+" • Dimension?",i->{
+            if(i==0)menu("Dimensions",j->vectorDimensionCW(name,j+2),"2 Dimensions","3 Dimensions");
+            else vectorGrid(name,initial?2:size,null);
+        },initial?"Dimensions":size+" Dimensions","Confirm");
+        if(!initial)menu.selected=1; // Android highlights Confirm on return.
+    }
+    private void vectorGrid(String name,int length,double[] old){
+        CalculatorGrid g=new CalculatorGrid(length,"value");
+        if(old!=null){double[][] rows=new double[length][1];for(int i=0;i<length;i++)rows[i][0]=old[i];g.load(rows);}
+        grid(name+" • VECTOR EDITOR",g,a->{
+            double[] v=new double[length];for(int i=0;i<length;i++)v[i]=a[i][0];
+            vectors.put(name,v);return new String[]{name+" stored ("+length+"D)"};
+        });
+    }
+    private void showVectorRegisterValues(){
+        StringBuilder text=new StringBuilder();
+        for(String id:new String[]{"VctA","VctB","VctC","VctD","VctAns"})
+            text.append(id).append(": ").append(Arrays.toString(vectors.getOrDefault(id,new double[0]))).append('\n');
+        result("VECTORS",text.toString());
+    }
+    private void vectorOperations(){
+        String[] ops={"VctA · VctB","VctA × VctB (3D)","|VctA|","Unit(VctA)","Angle(VctA,VctB)",
+             "VctA + VctB","VctA − VctB","k × VctA","VctA • Edit","VctB • Edit","VctC • Edit","VctD • Edit (CW)","View registers"};
+        menu("VECTOR • OPERATIONS",ops,i->{
+            if(i>=8){
+                if(i==12){StringBuilder s=new StringBuilder();for(String id:new String[]{"VctA","VctB","VctC","VctD","VctAns"})
+                    s.append(id).append(": ").append(Arrays.toString(vectors.getOrDefault(id,new double[0]))).append('\n');
+                    result("VECTORS",s.toString());return;}
+                if(i==11&&!cw())throw new IllegalArgumentException("VctD requires CW");
+                editVector("Vct"+(char)('A'+i-8));return;
+            }
+            double[] a=vectors.get("VctA"),b=vectors.get("VctB");
+            if(a==null)throw new IllegalArgumentException("Define VctA first");
+            if(i==7){form("k × VctA",new String[]{"k"},new String[]{"2"},v->{
+                double[] r=VectorMath.scale(a,val(v[0]));vectors.put("VctAns",r);return new String[]{Arrays.toString(r)};
+            });return;}
+            double[] out=null;String scalar=null;double scalarValue=Double.NaN;
+            switch(i){
+                case 0:scalarValue=VectorMath.dot(a,requiredVector(b));scalar=fmt(scalarValue);break;
+                case 1:out=VectorMath.cross(a,requiredVector(b));break;
+                case 2:scalarValue=VectorMath.magnitude(a);scalar=fmt(scalarValue);break;
+                case 3:out=VectorMath.unit(a);break;
+                case 4:{
+                    double rad=VectorMath.angle(a,requiredVector(b));
+                    scalarValue=model.angle()==Expression.Angle.DEG?Math.toDegrees(rad):
+                        model.angle()==Expression.Angle.GRAD?rad*200.0/Math.PI:rad;
+                    scalar=fmt(scalarValue);break;
+                }
+                case 5:out=VectorMath.add(a,requiredVector(b));break;
+                case 6:out=VectorMath.subtract(a,requiredVector(b));break;
+                default:throw new IllegalArgumentException("Unknown vector operation");
+            }
+            if(out!=null){vectors.put("VctAns",out);result("VctAns",Arrays.toString(out));}
+            else {
+                // The Android vector operation records the numeric answer in Ans.
+                // A selected angle unit has already been applied above.
+                model.acceptModeScalar(scalarValue);
+                result("VECTOR • RESULT",scalar);
+            }
+        });
+    }
+    private double[] requiredVector(double[] value){if(value==null)throw new IllegalArgumentException("Define VctB first");return value;}
+
+    // SPREADSHEET: Android's cell grid owns copy/cut destination and Grab.
+    private String sheetAddress(){return "ABCDE".charAt(sheetCol)+Integer.toString(sheetRow+1);}
+    private void moveSheet(String key){
+        switch(key){
+            case "UP":sheetRow=Math.max(0,sheetRow-1);break;
+            case "DOWN":sheetRow=Math.min(SheetMath.ROWS-1,sheetRow+1);break;
+            case "LEFT":sheetCol=Math.max(0,sheetCol-1);break;
+            case "RIGHT":sheetCol=Math.min(SheetMath.COLS-1,sheetCol+1);break;
+        }
+    }
+    private void sheetPickerKey(String key){
+        if(arrows(key)){moveSheet(key);return;}
+        if("AC".equals(key)){sheetPasteFrom="";sheetPasteCut=false;stage=Stage.SHEET;return;}
+        if(selectKey(key)){
+            if(sheetPasteCut){sheet.cut(sheetPasteFrom,sheetAddress());sheetPasteFrom="";sheetPasteCut=false;}
+            else sheet.copy(sheetPasteFrom,sheetAddress());
+            moveSheet("DOWN");
+            if(sheetPasteFrom.isEmpty())stage=Stage.SHEET;
+        }
+    }
+    private void sheetGrabKey(String key){
+        if(arrows(key)){moveSheet(key);return;}
+        if("AC".equals(key)){sheetRow=grabRow;sheetCol=grabCol;stage=Stage.FORM;return;}
+        if(selectKey(key)){
+            String address=sheetAddress();
+            sheetRow=grabRow;sheetCol=grabCol;stage=Stage.FORM;
+            formInsert(address);
+        }
+    }
+    private void openSheetFormCatalog(){
+        catalogReturnStage=Stage.FORM;
+        catalogNode(CatalogModel.root("Spreadsheet",true));
+    }
+    private void catalogNode(CatalogModel.Item node){
+        menu("CATALOG • "+node.label,node.entries(),i->{
+            CatalogModel.Item entry=node.child(i);
+            if(entry.isGroup()){catalogNode(entry);return;}
+            if("SHEET_GRAB".equals(entry.action)){
+                menuParents.clear();grabRow=sheetRow;grabCol=sheetCol;
+                stage=Stage.SHEET_GRAB;return;
+            }
+            if(entry.action!=null&&entry.action.startsWith("INSERT:")){
+                formInsert(entry.action.substring(7));
+                menuParents.clear();stage=catalogReturnStage;
+            }
+        });
+    }
+    private void sheetStoreCatalog(){
+        menu("CATALOG",i->menu("A=",j->menu("Store",k->{
+            String addr=sheetAddress();
+            if(sheet.get(addr).isEmpty())throw new IllegalArgumentException("Select a populated Spreadsheet cell");
+            double value=sheet.displayed(addr);
+            if(!Double.isFinite(value))throw new IllegalArgumentException("Spreadsheet cell must be a real number");
+            String[] vars={"A","B","C","D","E","F","x","y","z"};
+            model.storeVariable(vars[k],Complex.real(value));
+            menuParents.clear();stage=Stage.SHEET;
+        },"A","B","C","D","E","F","x","y","z"),"Store"),"A=");
+    }
+    private void sheetKey(String key){
+        if(key.equals("CATALOG")){sheetStoreCatalog();return;}
+        if(key.equals("TOOLS")){spreadsheetTools();return;}
+        if(arrows(key)){moveSheet(key);return;}
+        if(selectKey(key)){editSheetCell(null);return;}
+        if(key.equals("DEL")){sheet.put(sheetAddress(),"");return;}
+        if(key.equals("AC")){
+            menu("CLEAR "+sheetAddress()+"?",i->{
+                if(i==1)sheet.put(sheetAddress(),"");stage=Stage.SHEET;
+            },"Cancel","Clear selected cell");return;
+        }
+        // Android opens a fresh cell editor only for digit, dot or formula
+        // prefix. Scientific key tokens are handled inside that editor.
+        if(key.length()==1&&(Character.isDigit(key.charAt(0))||".=".contains(key)))
+            editSheetCell(key);
+    }
+    private void editSheetCell(String initial){
+        String address=sheetAddress();
+        form("SPREADSHEET • "+address,new String[]{"Cell value / formula"},
+            new String[]{initial==null?sheet.get(address):initial},v->{
+                sheet.put(address,v[0]);moveSheet("DOWN");stage=Stage.SHEET;return null;
+            });
+        formTyping=initial!=null;
+    }
+    private void beginSheetPaste(boolean cut){
+        String from=sheetAddress();
+        if(sheet.get(from).isEmpty()){notice="Select a nonempty source cell";stage=Stage.SHEET;return;}
+        sheetPasteFrom=from;sheetPasteCut=cut;stage=Stage.SHEET_PICK;
+    }
+    private void spreadsheetTools(){
+        menu("CW • SPREADSHEET • "+sheet.used()+" / 170 cells",i->{
+            switch(i){
+                case 0:case 1:{boolean asValue=i==1;
+                    form(asValue?"Fill Value":"Fill Formula",new String[]{asValue?"Value":"Form","Range"},
+                        new String[]{"",sheetAddress()+":"+sheetAddress()},v->{
+                            String[] range=v[1].toUpperCase(Locale.ROOT).split(":",-1);
+                            if(range.length!=2)throw new IllegalArgumentException("Enter A1:B3");
+                            if(asValue)sheet.fillValue(v[0],range[0],range[1]);
+                            else sheet.fillFormula(v[0],range[0],range[1]);
+                            stage=Stage.SHEET;return null;
+                        });break;
+                }
+                case 2:editSheetCell(null);break;
+                case 3:result("AVAILABLE MEMORY",sheet.availableMemory()+" bytes");break;
+                case 4:case 5:beginSheetPaste(i==5);break;
+                case 6:menu("Delete All?",k->{if(k==1)sheet.clear();stage=Stage.SHEET;},"Cancel","Delete All");break;
+                case 7:menu("Auto Calc",k->{sheet.setAutoCalc(k==0);stage=Stage.SHEET;},"On","Off");break;
+                case 8:menu("Show Cell",k->{showSheetFormula=k==0;stage=Stage.SHEET;},"Formula","Value");break;
+                case 9:sheet.recalculate();stage=Stage.SHEET;break;
+            }
+        },"Fill Formula","Fill Value","Edit Cell","Available Memory","Copy & Paste","Cut & Paste","Delete All","Auto Calc","Show Cell","Recalculate");
+    }
+
+    // INEQUALITY and RATIO: Android degree / sign menus and coefficient grids.
+    private void inequality(){
+        menu("INEQUALITY • DEGREE",i->inequalitySigns(i+2),"ax²+bx+c","ax³+bx²+cx+d","ax⁴+bx³+cx²+dx+e");
+    }
+    private void inequalitySigns(int degree){
+        String poly=degree==2?"ax²+bx+c":degree==3?"ax³+bx²+cx+d":"ax⁴+bx³+cx²+dx+e";
+        menu("INEQUALITY • TYPE",i->{
+            String sign=new String[]{">","<",">=","<="}[i];
+            String[] headings=new String[degree+1];for(int j=0;j<=degree;j++)headings[j]=""+(char)('a'+j);
+            grid("INEQUALITY • COEFFICIENT "+sign+"0",new CalculatorGrid(1,headings),v->new String[]{CWMath.inequality(v[0].clone(),sign)});
+        },poly+">0",poly+"<0",poly+"≥0",poly+"≤0");
+    }
+    private void ratio(){
+        menu("RATIO",i->{
+            CalculatorGrid g=new CalculatorGrid(1,"A","B",i==0?"D":"C");g.fillAll("1");
+            grid("RATIO • COEFFICIENTS",g,v->{
+                String fallback=fmt(CWMath.ratio(v[0][0],v[0][1],v[0][2],i==0));
+                String exact=CwCoefficientScreen.exactRatio(g.text(0,0),g.text(0,1),g.text(0,2),i==0,false,fallback);
+                return new String[]{"X = "+exact};
+            });
+        },"A:B=X:D","A:B=C:X");
+    }
+
+    // DISTRIBUTION: original 7-choice ordering, List vs Variable, and DistributionList.
+    private void distributionEntry(){
+        distribution=null;
+        menu("DISTRIBUTION",CwDistributionMenu.OPTIONS,i->{
+            distributionKind=CwDistributionMenu.internalKind(i);
+            if(CwDistributionMenu.isNormal(i))distributionVariables(distributionKind);
+            else menu(CwDistributionMenu.OPTIONS[i],choice->{
+                if(choice==0){distribution=new DistributionList(CwDistributionMenu.listKind(i));stage=Stage.DIST_LIST;}
+                else distributionVariables(distributionKind);
+            },"List","Variable");
+        });
+    }
+    private int intValue(String raw){
+        double x=val(raw);if(x<0||x>10000||x!=Math.rint(x))throw new IllegalArgumentException("Whole number 0–10000 required");
+        return (int)x;
+    }
+    private void distributionVariables(int kind){
+        String[] names,defaults;
+        switch(kind){
+            case 0:names=new String[]{"x","μ","σ"};defaults=new String[]{"0","0","1"};break;
+            case 1:names=new String[]{"Lower","Upper","μ","σ"};defaults=new String[]{"-1.96","1.96","0","1"};break;
+            case 2:names=new String[]{"Area","μ","σ"};defaults=new String[]{"0.975","0","1"};break;
+            case 3:case 4:names=new String[]{"x","N","p"};defaults=new String[]{"2","5","0.5"};break;
+            default:names=new String[]{"x","λ"};defaults=new String[]{"2","3"};break;
+        }
+        String[] vals=defaults.clone();
+        for(int i=0;i<names.length;i++)vals[i]=distributionParametersMemory.getOrDefault(names[i],defaults[i]);
+        final String[] labels={"Normal PD","Normal CD","Inverse Normal","Binomial PD","Binomial CD","Poisson PD","Poisson CD"};
+        form(labels[kind],names,vals,v->{
+            double ans;
+            switch(kind){
+                case 0:ans=CWMath.normalPdf(val(v[0]),val(v[1]),val(v[2]));break;
+                case 1:ans=CWMath.normalCdf(val(v[0]),val(v[1]),val(v[2]),val(v[3]));break;
+                case 2:ans=CWMath.inverseNormal(val(v[0]),val(v[1]),val(v[2]));break;
+                case 3:ans=ProbabilityMath.binomial(intValue(v[1]),intValue(v[0]),val(v[2]));break;
+                case 4:ans=ProbabilityMath.binomialCdf(intValue(v[1]),intValue(v[0]),val(v[2]));break;
+                case 5:ans=ProbabilityMath.poisson(intValue(v[0]),val(v[1]));break;
+                default:ans=ProbabilityMath.poissonCdf(intValue(v[0]),val(v[1]));
+            }
+            if(!Double.isFinite(ans))throw new IllegalArgumentException("Distribution calculation out of range");
+            for(int j=0;j<names.length;j++)distributionParametersMemory.put(names[j],v[j]);
+            model.acceptModeScalar(ans);
+            return new String[]{(kind==2?"xInv = ":"P = ")+fmt(ans)};
+        });
+        formRequiresExecuteRow=true; // Android parameter sheet ends with Execute.
+    }
+    private void distributionKey(String key){
+        if(key.equals("TOOLS")){
+            menu("DISTRIBUTION • TOOLS",i->menu("DISTRIBUTION • Edit",j->{
+                if(j==0)distribution.insertRow();else distribution.deleteAll();
+                stage=Stage.DIST_LIST;
+            },"Insert Row","Delete All"),"Edit");return;
+        }
+        if(key.equals("CATALOG")){
+            distribution.commit();
+            String[] vars={"A","B","C","D","E","F","x","y","z"};
+            String[] choices=new String[vars.length];
+            for(int i=0;i<vars.length;i++)choices[i]=vars[i]+"=";
+            menu("DISTRIBUTION • CATALOG",choices,i->{
+                final String target=vars[i];
+                menu(target+"=",j->{
+                    model.storeVariable(target,Complex.real(distribution.selectedNumericValue()));
+                    stage=Stage.DIST_LIST;
+                },"Store");
+            });return;
+        }
+        if(arrows(key)){distribution.move(key);return;}
+        if(selectKey(key)){
+            if(distribution.calculated()||!distribution.exe())distributionParameters();return;
+        }
+        if(key.equals("DEL")){
+            if(distribution.typing())distribution.backspace();else distribution.deleteRow();
+            return;
+        }
+        if(key.equals("AC")){distributionEntry();return;}
+        String t=token(key);if(t!=null)distribution.insert(t);
+    }
+    private void distributionParameters(){
+        boolean bin=distribution.binomial();
+        String[] labels=bin?new String[]{"N","p"}:new String[]{"λ"};
+        String[] defaults=bin?new String[]{Integer.toString(distribution.trials()),fmt(distribution.successProbability())}:
+                                new String[]{fmt(distribution.mean())};
+        for(int i=0;i<labels.length;i++)defaults[i]=distributionParametersMemory.getOrDefault(labels[i],defaults[i]);
+        String listTitle=bin?(distribution.kind==DistributionList.Kind.BINOMIAL_PD?"Binomial PD":"Binomial CD"):
+            (distribution.kind==DistributionList.Kind.POISSON_PD?"Poisson PD":"Poisson CD");
+        form(listTitle,labels,defaults,v->{
+            if(bin)distribution.calculateBinomial(intValue(v[0]),val(v[1]),model.format());
+            else distribution.calculatePoisson(val(v[0]),model.format());
+            for(int i=0;i<labels.length;i++)distributionParametersMemory.put(labels[i],v[i]);
+            stage=Stage.DIST_LIST;return null;
+        });
+        formRequiresExecuteRow=true;
+    }
+
+    // MATH BOX: follow the Android result-type, attempt-confirm and fixed-seed
+    // navigation. The actual list/frequency pages use the shared MathBoxTable.
+    private void mathBox(){
+        menu("CW • MATH BOX",i->{dice=i==0;units=2;trials=20;sameResult=0;mathBoxSettings();},
+                "Dice Roll","Coin Toss");
+    }
+    private void mathBoxSettings(){
+        menu(dice?"Dice Roll":"Coin Toss",i->{
+            if(i==0)menu(dice?"Dice":"Coins",j->{units=j+1;mathBoxSettings();},
+                    dice?"1 Die":"1 Coin",dice?"2 Dice":"2 Coins",dice?"3 Dice":"3 Coins");
+            else if(i==1)form("MATH BOX • Attempts",new String[]{"Attempts (1–250)"},
+                    new String[]{Integer.toString(trials)},v->{
+                int n=intValue(v[0]);if(n<1||n>250)throw new IllegalArgumentException("Attempts 1–250");
+                menu("Attempts",j->{trials=n;mathBoxSettings();},"Confirm");return null;
+            });
+            else if(i==2)menu("Same Result",j->{sameResult=j;mathBoxSettings();},"Off","#1","#2","#3");
+            else{
+                Random source=sameResult==0?new Random():new Random(0x991C001L+0x5DEECE66DL*sameResult);
+                simulation=CWMath.simulate(dice,units,trials,source);
+                menu("CW • RESULT TYPE",j->{
+                    if(j==1&&dice&&units==2)menu("CW • RELATIVE FREQ",k->showSimulation(
+                        k==1?MathBoxTable.View.FREQUENCY_DIFF:MathBoxTable.View.FREQUENCY_SUM),"Sum","Difference");
+                    else showSimulation(j==0?MathBoxTable.View.LIST:MathBoxTable.View.FREQUENCY_SUM);
+                },"List","Relative Freq");
+            }
+        },(dice?"Dice  ":"Coins  ")+units,"Attempts  "+trials,
+          "Same Result  "+(sameResult==0?"Off":"#"+sameResult),"Execute");
+    }
+    private void showSimulation(MathBoxTable.View view){
+        if(simulation==null)throw new IllegalStateException("Run simulation first");
+        mathBoxTable=new MathBoxTable(simulation,view);stage=Stage.MATHBOX_TABLE;
+    }
+
+    /** Render cells like Android CalculatorSkin, without flattening them into prose. */
+    HardwareModeSession.GridData tableView(){
+        switch(stage){
+            case TABLE:{
+                if(numberTable==null)return null;
+                int count=model.enhanced()&&model.enhancedTableVisibleRows()>0?
+                    model.enhancedTableVisibleRows():4;
+                int first=numberTable.firstVisibleRow(count),n=Math.min(count,numberTable.rows()-first);
+                String[] headings=new String[numberTable.columns()];
+                for(int c=0;c<headings.length;c++)headings[c]=numberTable.header(c);
+                String[][] data=new String[n][headings.length];
+                for(int r=0;r<n;r++)for(int c=0;c<headings.length;c++){
+                    int at=first+r;
+                    data[r][c]=at==numberTable.row()&&c==numberTable.col()&&tableTyping?
+                        tableEditing+"│":numberTable.value(at,c);
+                }
+                String selected=tableTyping?tableEditing:numberTable.value(numberTable.row(),numberTable.col());
+                return new HardwareModeSession.GridData("Table",headings,data,first,0,
+                    numberTable.row(),numberTable.col(),selected);
+            }
+            case GRID:{
+                if(grid==null)return null;
+                int ncol=Math.min(4,grid.columns),colFirst=grid.firstVisibleColumn(ncol);
+                int rowFirst=Math.max(0,Math.min(grid.row()-1,Math.max(0,grid.rows-4)));
+                int nrow=Math.min(4,grid.rows-rowFirst);
+                String[] headings=new String[ncol];
+                String[][] data=new String[nrow][ncol];
+                for(int c=0;c<ncol;c++)headings[c]=grid.heading(colFirst+c);
+                for(int r=0;r<nrow;r++)for(int c=0;c<ncol;c++)data[r][c]=grid.text(rowFirst+r,colFirst+c)+
+                    (grid.row()==rowFirst+r&&grid.column()==colFirst+c&&grid.editing()?"│":"");
+                String kind=cw()&&CwCoefficientScreen.ratio(gridTitle)?"Ratio":
+                    cw()&&CwCoefficientScreen.expressionGrid(gridTitle)?"Equation":
+                    gridTitle.contains("MATRIX")?"Matrix":gridTitle.contains("VECTOR")?"Vector":"Coefficient";
+                return new HardwareModeSession.GridData(kind,gridTitle,headings,data,rowFirst,colFirst,
+                    grid.row(),grid.column(),grid.text(grid.row(),grid.column()));
+            }
+            case SHEET:case SHEET_PICK:case SHEET_GRAB:{
+                int firstCol=Math.max(0,Math.min(sheetCol-3,SheetMath.COLS-4));
+                int firstRow=Math.max(0,Math.min(sheetRow-1,SheetMath.ROWS-4));
+                String[] headings=new String[4];String[][] data=new String[4][4];
+                for(int c=0;c<4;c++)headings[c]=String.valueOf("ABCDE".charAt(firstCol+c));
+                for(int r=0;r<4;r++)for(int c=0;c<4;c++){
+                    String cell="ABCDE".charAt(firstCol+c)+Integer.toString(firstRow+r+1);
+                    String value=sheet.get(cell);
+                    if(!value.isEmpty()&&!showSheetFormula){
+                        try{value=fmt(sheet.displayed(cell));}catch(RuntimeException error){value="ERROR";}
+                    }
+                    data[r][c]=value;
+                }
+                return new HardwareModeSession.GridData("Spreadsheet",headings,data,firstRow,firstCol,
+                    sheetRow,sheetCol,sheet.get(sheetAddress()));
+            }
+            case DIST_LIST:{
+                if(distribution==null)return null;
+                int first=distribution.firstVisibleRow(),n=Math.min(4,distribution.rows()-first);
+                String[][] data=new String[n][2];
+                for(int r=0;r<n;r++){
+                    data[r][0]=distribution.inputAt(first+r)+(distribution.row()==first+r&&distribution.typing()?"│":"");
+                    data[r][1]=distribution.probabilityAt(first+r);
+                }
+                String selected=distribution.column()==0?distribution.inputAt(distribution.row()):
+                    distribution.probabilityAt(distribution.row());
+                return new HardwareModeSession.GridData("Distribution",new String[]{"x","P"},data,first,0,
+                    distribution.row(),distribution.column(),selected);
+            }
+            case MATHBOX_TABLE:{
+                if(mathBoxTable==null)return null;
+                int firstCol=mathBoxTable.firstVisibleColumn(4),firstRow=mathBoxTable.firstVisibleRow(4);
+                int ncol=Math.min(4,mathBoxTable.columns()-firstCol);
+                int nrow=Math.min(4,mathBoxTable.rows()-firstRow);
+                String[] headings=new String[ncol];String[][] data=new String[nrow][ncol];
+                for(int c=0;c<ncol;c++)headings[c]=mathBoxTable.heading(firstCol+c);
+                for(int r=0;r<nrow;r++)for(int c=0;c<ncol;c++)data[r][c]=mathBoxTable.value(firstRow+r,firstCol+c);
+                return new HardwareModeSession.GridData("Math Box",headings,data,firstRow,firstCol,
+                    mathBoxTable.row(),mathBoxTable.column(),mathBoxTable.value(mathBoxTable.row(),mathBoxTable.column()));
+            }
+            default:return null;
+        }
+    }
+    boolean[] menuChildren(){
+        if(stage!=Stage.MENU||menu==null)return new boolean[0];
+        boolean[] children=new boolean[menu.entries.length];
+        for(int i=0;i<children.length;i++)children[i]=cw()&&PhysicalMenus.cwCanOpenWithRight(menu.title,i);
+        return children;
+    }
+
+    HardwareModeSession.View view(){
+        String title=mode,footer="▲▼ move  EXE select  BACK return";
+        List<String> lines=new ArrayList<>();int selected=-1;
+        switch(stage){
+            case MENU:
+                title=menu.title;lines.addAll(Arrays.asList(menu.entries));selected=menu.selected;break;
+            case FORM:
+                title=formTitle;
+                for(int i=0;i<formNames.length;i++)lines.add(formNames[i]+": "+formValues[i]+(i==formIndex?"▏":""));
+                if(formRequiresExecuteRow)lines.add(formIndex==formValues.length?"[Execute]":"Execute");
+                selected=formIndex;footer="▲▼ field  EXE next/execute  DEL edit";break;
+            case GRID:
+                title=gridTitle;
+                StringBuilder head=new StringBuilder(" ");
+                int colStart=grid.firstVisibleColumn(Math.min(4,grid.columns));
+                for(int c=colStart;c<Math.min(grid.columns,colStart+4);c++)head.append(' ').append(grid.heading(c));
+                lines.add(head.toString());
+                for(int r=0;r<grid.rows;r++){
+                    StringBuilder line=new StringBuilder(Integer.toString(r+1));
+                    for(int c=colStart;c<Math.min(grid.columns,colStart+4);c++){
+                        String value=grid.text(r,c);
+                        line.append(' ').append(grid.row()==r&&grid.column()==c?"["+value+"]":value);
+                    }
+                    lines.add(line.toString());
+                    if(r==grid.row())selected=r+1;
+                }
+                footer="EXE saves cell  ▲▼◀▶ move";break;
+            case TABLE:
+                title=(cw()?"CW":"ES")+" • TABLE";
+                StringBuilder h=new StringBuilder("#");for(int c=0;c<numberTable.columns();c++)h.append("  ").append(numberTable.header(c));
+                lines.add(h.toString());
+                int capacity=model.enhanced() && model.enhancedTableVisibleRows()>0
+                    ?model.enhancedTableVisibleRows():4;
+                int start=numberTable.firstVisibleRow(capacity);
+                for(int r=start;r<Math.min(numberTable.rows(),start+capacity);r++){
+                    StringBuilder line=new StringBuilder(Integer.toString(r+1));
+                    for(int c=0;c<numberTable.columns();c++){
+                        String v=numberTable.row()==r&&numberTable.col()==c&&tableTyping?tableEditing:numberTable.value(r,c);
+                        line.append("  ").append(numberTable.row()==r&&numberTable.col()==c?"["+v+"]":v);
+                    }
+                    lines.add(line.toString());if(r==numberTable.row())selected=lines.size()-1;
+                }
+                footer=cw()?"TOOLS range/type/edit  EXE x-cell":"▲▼ scroll read-only table";break;
+            case SHEET:
+            case SHEET_PICK:
+            case SHEET_GRAB:
+                title="SPREADSHEET • "+sheetAddress()+"   "+sheet.used()+"/170";
+                lines.add("      A       B       C       D       E");
+                for(int r=Math.max(0,sheetRow-1);r<Math.min(SheetMath.ROWS,Math.max(0,sheetRow-1)+4);r++){
+                    StringBuilder line=new StringBuilder(Integer.toString(r+1));
+                    for(int c=0;c<SheetMath.COLS;c++){
+                        String addr="ABCDE".charAt(c)+Integer.toString(r+1);
+                        String v=sheet.get(addr);
+                        if(!v.isEmpty()&&!showSheetFormula){try{v=fmt(sheet.displayed(addr));}catch(RuntimeException ex){v="ERROR";}}
+                        if(v.length()>7)v=v.substring(0,6)+"…";
+                        line.append("  ").append(r==sheetRow&&c==sheetCol?"["+v+"]":v.isEmpty()?"·":v);
+                    }
+                    lines.add(line.toString());if(r==sheetRow)selected=lines.size()-1;
+                }
+                footer=stage==Stage.SHEET_PICK?
+                    (sheetPasteCut?"Cut ":"Copy ")+sheetPasteFrom+" • EXE paste  BACK cancel":
+                    stage==Stage.SHEET_GRAB?"Grab • Set:[OK]  BACK cancel":
+                    "EXE edit  TOOLS spreadsheet options";break;
+            case DIST_LIST:
+                title="DISTRIBUTION • "+distribution.title();
+                lines.add("#   x      P");
+                for(int r=distribution.firstVisibleRow();r<Math.min(distribution.rows(),distribution.firstVisibleRow()+4);r++){
+                    lines.add((r+1)+"  "+(distribution.row()==r?"[":"")+distribution.inputAt(r)+
+                            (distribution.row()==r?"]":"")+"  "+distribution.probabilityAt(r));
+                    if(r==distribution.row())selected=lines.size()-1;
+                }
+                footer="EXE input/params  TOOLS edit";break;
+            case MATHBOX_TABLE:
+                title="MATH BOX • "+mathBoxTable.view;
+                int left=mathBoxTable.firstVisibleColumn(4);
+                StringBuilder headings=new StringBuilder();
+                for(int c=left;c<Math.min(mathBoxTable.columns(),left+4);c++)headings.append(mathBoxTable.heading(c)).append("  ");
+                lines.add(headings.toString());
+                for(int r=mathBoxTable.firstVisibleRow(4);r<Math.min(mathBoxTable.rows(),mathBoxTable.firstVisibleRow(4)+4);r++){
+                    StringBuilder line=new StringBuilder();
+                    for(int c=left;c<Math.min(mathBoxTable.columns(),left+4);c++){
+                        String v=mathBoxTable.value(r,c);
+                        line.append(r==mathBoxTable.row()&&c==mathBoxTable.column()?"["+v+"]":v).append("  ");
+                    }
+                    lines.add(line.toString());if(r==mathBoxTable.row())selected=lines.size()-1;
+                }
+                footer="▲▼◀▶ browse simulation  BACK result type";break;
+            case RESULT:
+                title=previousTitle.isEmpty()?mode+" • Result":previousTitle;
+                lines.addAll(Arrays.asList(pages));selected=page;
+                footer="▲▼ result page  BACK editor";break;
+            case VECTOR_HINT:
+                title=mode.toUpperCase(Locale.ROOT);
+                lines.add("Press VARIABLE to define a "+(mode.equals("Matrix")?"matrix":"vector"));
+                lines.add("TOOLS / VARIABLE opens registers");break;
+            case EXPRESSION:
+                title="BASE-N • "+base;
+                lines.add(expr+"▏");footer="TOOLS base selection  EXE evaluate";break;
+        }
+        if(!notice.isEmpty())footer=notice;
+        return new HardwareModeSession.View(title,lines.toArray(new String[0]),selected,horizontalOffset,footer);
+    }
+}
