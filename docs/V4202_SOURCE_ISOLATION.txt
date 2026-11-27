@@ -1,4 +1,0 @@
-v4.20.1 -> v4.20.2 Java source diff
-app/src/main/java/com/novacalc/app/math/CommercialCalculator.java
-app/src/main/java/com/novacalc/app/ui/CommercialCalculatorScreen.java
-No additional Java application source changed. All ES/CW/Enhanced source files were unchanged.

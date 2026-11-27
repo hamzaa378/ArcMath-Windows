@@ -12,14 +12,14 @@ public final class V423ScalarWorkflowTest {
         ScalarWorkflow calc=new ScalarWorkflow(m,false);
         ok(calc.screen()==ScalarWorkflow.Screen.ENTRY,"CALC starts on LCD form");
         ok(calc.view().title.contains("CALC"),"CALC title on LCD");
-        key(calc,"EXE","5","EXE");
+        key(calc,"5","EXE");
         ok(calc.screen()==ScalarWorkflow.Screen.RESULT,"CALC result screen");
         ok(Math.abs(m.answer().re-26)<1e-12,"CALC evaluates x=5 through original AST");
         key(calc,"BACK");ok(calc.screen()==ScalarWorkflow.Screen.ENTRY,"CALC BACK returns input");
         key(calc,"BACK");ok(calc.isClosed(),"Second BACK leaves workflow");
         m.setInput("x+i");
         ScalarWorkflow complexCalc=new ScalarWorkflow(m,false);
-        key(complexCalc,"EXE","3","EXE");
+        key(complexCalc,"3","EXE");
         ok(complexCalc.screen()==ScalarWorkflow.Screen.RESULT,"Complex CALC keeps Android result type");
         ok(m.answer().re==3&&m.answer().im==1,"Complex CALC retains imaginary part in Ans");
         m.setInput("x^2=2");

@@ -98,12 +98,15 @@ public final class V426Android42134ParityTest {
     same(session.screen(),HardwareModeSession.Screen.ANDROID_FORM,"f(x) in-LCD input");
     same(session.view().title,"Define f(x)","f heading title");
     session.press("x");session.press("EXE");
-    same(session.screen(),HardwareModeSession.Screen.ANDROID_TABLE,"f(x) editor returns to Table");
+    same(session.screen(),HardwareModeSession.Screen.RESULT,"f(x) editor acknowledges definition");
+    session.press("BACK");
+    same(session.screen(),HardwareModeSession.Screen.ANDROID_TABLE,"BACK from definition restores Table");
     same(cw.tableF,"x","f(x) stored from physical keys");
     yes(session.touchTableHeader(2),"Tap g(x) enters editor");
     same(session.view().title,"Define g(x)","g heading title");
     session.press("x");session.press("+");session.press("1");session.press("EXE");
     same(cw.tableG,"x+1","g(x) stored from physical keys");
+    session.press("BACK");
     yes(!session.touchTableHeader(0),"x column has no formula editor");
     cw.selectMode("Spreadsheet");
     HardwareModeSession sheet=new HardwareModeSession(cw,new DesktopModeService(cw));

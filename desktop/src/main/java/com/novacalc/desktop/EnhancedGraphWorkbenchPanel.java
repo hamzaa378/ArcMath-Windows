@@ -27,7 +27,7 @@ import javax.swing.table.DefaultTableModel;
  * All sampling, domain checks, tracing and table values use Android pure-Java
  * source; this class only draws the scene and dispatches controls. */
 public final class EnhancedGraphWorkbenchPanel extends JPanel {
-    private final EnhancedGraphWorkspace graph;
+    private EnhancedGraphWorkspace graph;
     // All graph parameters are edited with the physical calculator keypad, in
     // its LCD. The graph side area contains visual output/actions, NOT textboxes.
     private final GraphKeypadEditor keypad;
@@ -100,6 +100,17 @@ public final class EnhancedGraphWorkbenchPanel extends JPanel {
         syncInputHint();
     }
     public EnhancedGraphWorkspace workspace(){return graph;}
+    /** Adopt a validated Android graph workspace, preserving the live graph canvas. */
+    public void adoptWorkspace(EnhancedGraphWorkspace next){
+        if(next==null)throw new IllegalArgumentException("Graph required");
+        // Android graph workspaces may be empty before the first Add action;
+        // scene() correctly rejects such a view, so do not force sampling yet.
+        boolean hasPlots=next.plotCount()>0||!next.inequalityLabels().isEmpty()||
+            !next.regionLabels().isEmpty()||next.scatter()!=null;
+        if(hasPlots)next.scene();
+        graph=next;tableHost.removeAll();tableHost.revalidate();
+        if(hasPlots)draw();else{currentScene=null;status.setText("Add a curve using the calculator LCD.");graphCanvas.repaint();}
+    }
     public GraphKeypadEditor keypad(){return keypad;}
     public HardwareModeSession.View keypadView(){return keypad.view();}
     public void pressKey(String key){keypad.press(key);}

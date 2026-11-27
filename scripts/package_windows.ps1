@@ -20,10 +20,10 @@ Get-ChildItem $inputDir -File | Remove-Item -Force
 & (Join-Path $PSScriptRoot 'build_desktop.ps1') -JdkHome $jdk.Home -Test:(-not $SkipTests)
 if ($LASTEXITCODE -ne 0) { throw 'Compilation / desktop tests failed.' }
 New-Item -ItemType Directory -Force -Path $imageDir, $dist | Out-Null
-Copy-Item (Join-Path $dist 'ArcMathStudio-Desktop-v4.26.0.jar') $inputDir
+Copy-Item (Join-Path $dist 'ArcMathStudio-Desktop-v4.26.18.jar') $inputDir
 if (Test-Path $image) { Remove-Item -Recurse -Force $image }
-& ($jdk.Jpackage) --type app-image --name ArcMathStudio --app-version 4.26.0 `
-    --input $inputDir --main-jar ArcMathStudio-Desktop-v4.26.0.jar `
+& ($jdk.Jpackage) --type app-image --name ArcMathStudio --app-version 4.26.18 `
+    --input $inputDir --main-jar ArcMathStudio-Desktop-v4.26.18.jar `
     --main-class com.novacalc.desktop.SwingLauncher --dest $imageDir
 if ($LASTEXITCODE -ne 0) { throw 'jpackage Windows app image build failed.' }
 $launcher = Join-Path $image 'ArcMathStudio.exe'
@@ -50,7 +50,7 @@ if ($NsIsPath -ne '') {
 $script = Join-Path $root 'desktop\installer\windows\NovaCalcInstaller.nsi'
 & $makensis "/DAPP_IMAGE=$image" "/DOUTPUT_DIR=$dist" $script
 if ($LASTEXITCODE -ne 0) { throw 'NSIS installer compilation failed.' }
-$setup = Join-Path $dist 'ArcMathStudio_v4.26.0_Windows_Setup.exe'
+$setup = Join-Path $dist 'ArcMathStudio_v4.26.18_Windows_Setup.exe'
 if (-not (Test-Path $setup)) { throw "Installer build reported success but output missing: $setup" }
 Write-Host "PASS: Built Windows installer: $setup"
 Write-Host 'NEXT: Run the installer on real Windows and verify both Current user and All users install/uninstall paths.'

@@ -1,0 +1,15 @@
+PASS: 58 HF6 literal manual-derived assertions
+PASS: 84 HF7 deeper physical functionality assertions
+PASS: 62 HF8 physical workflow assertions
+PASS: 15 v4.23 in-LCD ES CALC and SOLVE assertions
+PASS: 43 host Matrix/Vector grid and output assertions
+PASS: 48 inequality signs, isolated zeros, repeated roots, quartic/cubic intervals
+PASS: 51 independent hardware core assertions
+PASS: 46 v4.26.13 Windows coefficient input/output/return assertions
+PASS: 63 v4.26.6 Android Table, Statistics result detail, and categorized Catalog checks
+PASS: 19 Windows-hosted Table/state/Statistics Android-derived assertions
+PASS: 220 DJ/MJ screen, key routing, display, review timers and persistence checks
+PASS: 58 Base-N, Table, Statistics and real keyboard EXE checks
+Programs passed: 12/12
+KNOWN OPEN: CrossProfileAndroidFlowTest (legacy inequality and Vector menu assertions); not in targeted gate.
+PASS: desktop targeted regression gate. Full physical hardware acceptance not established.

@@ -20,7 +20,7 @@ public final class V426TableHeaderGuiTest {
             panel.setSize(420,875);panel.setHardwareView(session.view());
             BufferedImage im=new BufferedImage(420,875,BufferedImage.TYPE_INT_RGB);
             panel.paint(im.getGraphics());
-            tap(panel,117,137);ok(actions.size()==1&&"LCD".equals(actions.get(0)),"x heading retains ordinary LCD tap");
+            tap(panel,117,137);ok(actions.isEmpty(),"x heading is not a function editor");
             actions.clear();tap(panel,220,137);
             ok(actions.size()==1&&"TABLE_HEADER:1".equals(actions.get(0)),"f(x) direct tap hitbox");
             actions.clear();tap(panel,326,137);
@@ -29,7 +29,7 @@ public final class V426TableHeaderGuiTest {
             HardwareModeSession sheet=new HardwareModeSession(model,new DesktopModeService(model));
             panel.setHardwareView(sheet.view());panel.paint(im.getGraphics());
             actions.clear();tap(panel,220,137);
-            ok(actions.size()==1&&"LCD".equals(actions.get(0)),"Spreadsheet header must retain normal touch");
+            ok(actions.isEmpty(),"Spreadsheet column heading does not edit a data cell");
         });
         System.out.println("PASS: "+n+" Android Table heading Java2D physical hitbox checks");
     }

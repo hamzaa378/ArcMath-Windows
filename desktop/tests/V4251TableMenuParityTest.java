@@ -33,7 +33,9 @@ public final class V4251TableMenuParityTest {
         ok(tv.grid.values.length==4,"default four rows of CW NumberTable");
         ok(tv.grid.selectedColumn==0,"selected cell column is not lost");
         table.press("7");
-        tv=table.view();ok(tv.grid.values[0][0].contains("7"),"active typed cell remains in its own column");
+        tv=table.view();ok(table.screen()==HardwareModeSession.Screen.ANDROID_FORM &&
+            tv.title.equals("TABLE • x(1)") && tv.lines[0].contains("7"),
+            "Android Table opens a separate LCD x-value editor");
         table.press("EXE");
         tv=table.view();ok(tv.grid.values[0][0].equals("7"),"commit retains original table cell");
         table.press("TOOLS");
@@ -55,7 +57,7 @@ public final class V4251TableMenuParityTest {
         stat.press("EXE");
         HardwareModeSession.View sv=stat.view();
         ok(sv.grid!=null&&sv.grid.headings[0].equals("x"),"CW statistics renders x column");
-        ok(sv.grid.values.length==4,"CW statistics editor visible 4 rows");
+        ok(sv.grid.values.length==7,"CW statistics editor visible 7 rows, matching Android default LCD");
         stat.press("2");
         ok(stat.view().grid.values[0][0].contains("2"),"statistics input displayed in selected cell");
 

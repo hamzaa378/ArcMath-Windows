@@ -12,7 +12,7 @@ cp -a "$ROOT/desktop/native-packages/ArcMathStudio/." "$DIR/usr/lib/arcmathstudi
 ln -s ../lib/arcmathstudio/bin/ArcMathStudio "$DIR/usr/bin/arcmathstudio"
 cat > "$DIR/DEBIAN/control" <<'CONTROL'
 Package: arcmathstudio
-Version: 4.26.0
+Version: 4.26.18
 Section: science
 Priority: optional
 Architecture: amd64
@@ -36,10 +36,10 @@ DESKTOP
 chmod g-s "$DIR/DEBIAN"
 chmod 755 "$DIR/DEBIAN"
 chmod 644 "$DIR/DEBIAN/control" "$DIR/usr/share/applications/arcmathstudio.desktop"
-dpkg-deb -Zgzip -z1 --root-owner-group --build "$DIR" "$ROOT/desktop/dist/arcmathstudio_4.26.0_amd64.deb"
+dpkg-deb -Zgzip -z1 --root-owner-group --build "$DIR" "$ROOT/desktop/dist/arcmathstudio_4.26.18_amd64.deb"
 # Verify contents and launch an extracted copy without installing system-wide.
 EXTRACT="$ROOT/desktop/build/deb-check"
 rm -rf "$EXTRACT";mkdir -p "$EXTRACT"
-dpkg-deb --extract "$ROOT/desktop/dist/arcmathstudio_4.26.0_amd64.deb" "$EXTRACT"
+dpkg-deb --extract "$ROOT/desktop/dist/arcmathstudio_4.26.18_amd64.deb" "$EXTRACT"
 "$EXTRACT/usr/lib/arcmathstudio/bin/ArcMathStudio" --self-test
 printf 'PASS: Debian package extracted, JVM launcher self-tested. Installation on target distro remains unverified.\n'

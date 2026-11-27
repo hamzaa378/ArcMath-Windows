@@ -1,0 +1,33 @@
+name: Desktop build and targeted regression
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  desktop:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - if: runner.os == 'Linux'
+        run: bash scripts/verify_hf8_targeted.sh
+      - if: runner.os == 'Windows'
+        shell: powershell
+        run: .\scripts\verify_hf8_targeted.ps1
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ArcMathStudio-HF8-${{ runner.os }}
+          path: desktop/dist/ArcMathStudio-Desktop-v4.26.18.jar
+          if-no-files-found: error

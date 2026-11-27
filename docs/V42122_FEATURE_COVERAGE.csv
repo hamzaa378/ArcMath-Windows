@@ -1,8 +1,0 @@
-workstream,capability,verified_scope,remaining_limit
-C,Exact rational polynomial limits,Finite and infinity limits with exact rational cancellation,Not general transcendental CAS
-C,One-sided poles and removable holes,Exact vanishing-order classification,No arbitrary algebraic function limits
-D,Named workspaces,Six checksum-validated AWS projects with transactional save,No filesystem browser/cloud sync
-D,Project rollback,Uses existing atomic workspace import and undo-import,No multiuser/large-document store
-B,Linked graph and numeric table,Up to 10 rectangular curves and 81 rows with gap-safe CSV,Not full real-time two-way cell editing
-B,Touch trace,Tap/drag chooses table row and Advanced trace,Needs native phone gesture acceptance
-Physical,Four real-life modes,Source unchanged and SHA protected,Original hardware acceptance deferred

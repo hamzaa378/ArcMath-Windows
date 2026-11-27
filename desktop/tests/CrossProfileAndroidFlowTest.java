@@ -70,11 +70,11 @@ public final class CrossProfileAndroidFlowTest {
         contains(f,"x = 3");contains(f,"y = 2");
         f=flow(m,"MATRIX");key(f,"1");stage(f,AndroidModeFlow.Stage.MENU);
         contains(f,"MATRIX SIZE");key(f,"5");grid(f,"1","2","3","4");
-        stage(f,AndroidModeFlow.Stage.RESULT);contains(f,"MatA stored");
-        f=flow(m,"VECTOR");key(f,"1");key(f,"1");grid(f,"3","4");
-        stage(f,AndroidModeFlow.Stage.RESULT);contains(f,"VctA stored");
+        stage(f,AndroidModeFlow.Stage.EXPRESSION);ok(m.storedMatrices.containsKey("MatA"),"Matrix editor closes and saves MatA");
+        f=flow(m,"VECTOR");key(f,"1");key(f,"2");grid(f,"3","4");
+        stage(f,AndroidModeFlow.Stage.EXPRESSION);ok(m.storedVectors.containsKey("VctA"),"Vector editor closes and saves VctA");
         f=flow(m,"BASE-N");stage(f,AndroidModeFlow.Stage.EXPRESSION);
-        key(f,"FORMAT","FORMAT","1","0","1","0","EXE");stage(f,AndroidModeFlow.Stage.RESULT);contains(f,"DEC: 10");
+        key(f,"log","1","0","1","0","EXE");stage(f,AndroidModeFlow.Stage.EXPRESSION);contains(f,"1010");key(f,"x²");contains(f,"10");
     }
     private static void checkCW(DesktopModel m,CalculatorProfile profile){
         m.switchCalculatorProfile(profile);
@@ -96,6 +96,7 @@ public final class CrossProfileAndroidFlowTest {
         key(f,"2","EXE");ok(f.numberTable().value(0,0).equals("2"),"CW Table physical x entry");
         key(f,"TOOLS");stage(f,AndroidModeFlow.Stage.MENU);contains(f,"Table Range");
         key(f,"2","1");form(f,"x^2");stage(f,AndroidModeFlow.Stage.TABLE);
+        ok(f.numberTable().value(0,1).equals("4"),"CW function registration recalculates and returns directly to table");
         key(f,"TOOLS","1");form(f,"0","2","1");stage(f,AndroidModeFlow.Stage.TABLE);
         ok(f.numberTable().rows()==3,"CW range Table generated 3 rows");
         ok(f.numberTable().value(2,1).equals("4"),"CW f(2)=4");
@@ -130,24 +131,24 @@ public final class CrossProfileAndroidFlowTest {
         f=flow(m,"Matrix");stage(f,AndroidModeFlow.Stage.VECTOR_HINT);
         key(f,"VARIABLE","1");
         if(f.view().title.contains("STORED"))key(f,"2");
-        key(f,"3");grid(f,"1","2","3","4");stage(f,AndroidModeFlow.Stage.RESULT);
-        contains(f,"MatA stored");
+        key(f,"3");grid(f,"1","2","3","4");stage(f,profile==CalculatorProfile.ENHANCED?AndroidModeFlow.Stage.MENU:AndroidModeFlow.Stage.EXPRESSION);
+        ok(m.storedMatrices.containsKey("MatA"),"CW Matrix editor saves register without result page");
         f=flow(m,"Matrix");key(f,"VARIABLE");contains(f,"MatA  2×2");
         f=flow(m,"Vector");stage(f,AndroidModeFlow.Stage.VECTOR_HINT);
         key(f,"VARIABLE","1");
         if(f.view().title.contains("STORED"))key(f,"2");
-        key(f,"2");grid(f,"3","4");contains(f,"VctA stored");
+        key(f,"2");grid(f,"3","4");ok(m.storedVectors.containsKey("VctA"),"CW Vector A stored without result page");
         f=flow(m,"Vector");key(f,"VARIABLE");contains(f,"VctA  2D");
         f=flow(m,"Vector");key(f,"VARIABLE","2");
         if(f.view().title.contains("STORED"))key(f,"2");
-        key(f,"2");grid(f,"0","1");contains(f,"VctB stored");
+        key(f,"2");grid(f,"0","1");ok(m.storedVectors.containsKey("VctB"),"CW Vector B stored without result page");
         m.setAngle(com.novacalc.app.math.Expression.Angle.RAD);
         f=flow(m,"Vector");key(f,"VARIABLE","5","5");
         stage(f,AndroidModeFlow.Stage.RESULT);
         ok(Math.abs(m.answer().re-Math.acos(4.0/5.0))<1e-12,"Vector angle follows RAD setting and updates Ans");
         m.setAngle(com.novacalc.app.math.Expression.Angle.DEG);
         f=flow(m,"Base-N");key(f,"FORMAT","FORMAT","1","0","1","0","EXE");
-        stage(f,AndroidModeFlow.Stage.RESULT);contains(f,"DEC: 10");
+        stage(f,AndroidModeFlow.Stage.EXPRESSION);contains(f,"1010");key(f,"FORMAT","FORMAT");contains(f,"10");
         f=flow(m,"Math Box");stage(f,AndroidModeFlow.Stage.MENU);
         key(f,"1");contains(f,"Attempts");key(f,"4");stage(f,AndroidModeFlow.Stage.MENU);
         contains(f,"RESULT TYPE");key(f,"1");stage(f,AndroidModeFlow.Stage.MATHBOX_TABLE);contains(f,"No.");

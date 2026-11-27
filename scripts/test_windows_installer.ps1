@@ -5,7 +5,7 @@ param(
 $ErrorActionPreference='Stop'
 if($env:OS -ne 'Windows_NT'){throw 'This test must run on actual Windows.'}
 $root=(Resolve-Path (Join-Path $PSScriptRoot '..')).Path
-$setup=Join-Path $root 'desktop\dist\ArcMathStudio_v4.25.1_Windows_Setup.exe'
+$setup=Join-Path $root 'desktop\dist\ArcMathStudio_v4.26.18_Windows_Setup.exe'
 if(-not(Test-Path $setup)){throw "Build the NSIS installer first: $setup"}
 if($Scope -eq 'AllUsers'){
     $principal=[Security.Principal.WindowsPrincipal] [Security.Principal.WindowsIdentity]::GetCurrent()

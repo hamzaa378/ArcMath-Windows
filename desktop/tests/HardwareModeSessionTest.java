@@ -65,7 +65,11 @@ public final class HardwareModeSessionTest {
         ok(stat.screen()==HardwareModeSession.Screen.STAT_REGRESSIONS,"Paired CW Stat Calc requires regression type");
         stat.press("MENU_PICK:0");
         ok(stat.screen()==HardwareModeSession.Screen.STAT_CALC,"Stat calc maintains separate entry");
-        stat.press("CATALOG");stat.press("MENU_PICK:0");
+        stat.press("CATALOG");
+        ok(stat.screen()==HardwareModeSession.Screen.STAT_CATALOG,"Android CW categorized catalog opens");
+        stat.press("MENU_PICK:0"); // Statistics
+        stat.press("MENU_PICK:1"); // Mean/Var/Dev...
+        stat.press("MENU_PICK:0"); // x-bar / meanX
         ok(stat.currentDraft().isEmpty(),"STAT draft not reused in calc");
         includes(stat,"meanX");stat.press("EXE");includes(stat,"= 2");
         ok(m.input().isEmpty(),"Statistics never appended to normal calculator input");

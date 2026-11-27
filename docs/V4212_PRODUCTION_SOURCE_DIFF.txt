@@ -1,6 +1,0 @@
-Changed production Java paths relative to v4.21.1:
-app/src/main/java/com/novacalc/app/MainActivity.java
-app/src/main/java/com/novacalc/app/math/EnhancedGraphViewport.java
-app/src/main/java/com/novacalc/app/math/EnhancedGraphWorkspace.java
-app/src/main/java/com/novacalc/app/ui/CalculatorSkin.java
-Unchanged production Java paths: 70

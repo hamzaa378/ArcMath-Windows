@@ -30,6 +30,7 @@ public final class SwingUiSmokeTest {
         int x=(int)Math.round(ox+(found.x+found.w*.5)*s);
         int y=(int)Math.round(oy+(found.y+found.h*.5)*s);
         face.dispatchEvent(new MouseEvent(face,MouseEvent.MOUSE_PRESSED,System.currentTimeMillis(),0,x,y,1,false));
+        face.dispatchEvent(new MouseEvent(face,MouseEvent.MOUSE_RELEASED,System.currentTimeMillis(),0,x,y,1,false));
     }
     private static void pad(PhysicalFacePanel face,String direction){
         double s=Math.min(face.getWidth()/420.0,face.getHeight()/875.0);
@@ -41,6 +42,7 @@ public final class SwingUiSmokeTest {
         else if(direction.equals("RIGHT"))logicalX=260;
         int x=(int)Math.round(ox+logicalX*s),y=(int)Math.round(oy+logicalY*s);
         face.dispatchEvent(new MouseEvent(face,MouseEvent.MOUSE_PRESSED,System.currentTimeMillis(),0,x,y,1,false));
+        face.dispatchEvent(new MouseEvent(face,MouseEvent.MOUSE_RELEASED,System.currentTimeMillis(),0,x,y,1,false));
     }
     public static void main(String[] args)throws Exception{
         SwingUtilities.invokeAndWait(()->{

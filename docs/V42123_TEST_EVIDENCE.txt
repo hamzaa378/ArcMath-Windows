@@ -1,7 +1,0 @@
-v4.21.23 local source evidence
-- New mathematical gallery tests: 208 assertions PASS, 32 examples tested in RAD and DEG modes, symbolic transforms + atomic failures.
-- New Advanced UI tests: 46 assertions PASS (portrait/landscape tiles, bounded graph viewport, dialogs, modes).
-- Java production Android sources compiled against minimal stubs PASS (not an Android SDK build).
-- Historical physical 6/6 unchanged hashes PASS.
-- v4.21.22 inherited gate was run against pre-manifest version of v4.21.23: all selected inherited numerical and UI assertions PASS through physical hash stage, then deliberately failed on outdated v4.21.22 source checksum. A new v4.21.23 manifest is generated.
-- Native Android build and actual phone acceptance NOT RUN in this environment.

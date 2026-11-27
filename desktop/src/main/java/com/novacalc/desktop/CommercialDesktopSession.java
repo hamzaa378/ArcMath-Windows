@@ -51,6 +51,8 @@ public final class CommercialDesktopSession {
         }catch(IOException ex){System.err.println("ArcMath Studio: commercial session not saved: "+ex.getMessage());}
     }
     public static Path defaultDirectory(){
+        String isolated=System.getProperty("arcmath.userDataDir", "");
+        if(!isolated.isBlank())return Path.of(isolated).toAbsolutePath().normalize().resolve("commercial");
         String home=System.getProperty("user.home", ".");
         return Path.of(home,".arcmathstudio","commercial");
     }

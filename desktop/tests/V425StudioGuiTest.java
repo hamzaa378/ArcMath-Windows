@@ -26,7 +26,7 @@ public final class V425StudioGuiTest {
                 gui.selectProfile(CalculatorProfile.ENHANCED);
                 ok(gui.isAdvancedStudioHomeVisible(),"Advanced mode opens Studio dashboard");
                 List<JButton> btns=new ArrayList<>();tiles((Container)gui.frame().getGlassPane(),btns);
-                ok(btns.size()==12,"Android Advanced 12 tiles visible in same window");
+                ok(btns.size()==18,"Android v4.21.44 Advanced has 18 tiles including P0/P1 modules");
                 ok(btns.get(8).getClientProperty("arcmath.advancedTile").equals("TOOLS"),"TOOLS tile at Android position");
                 btns.get(8).doClick();
                 ok(!gui.isAdvancedStudioHomeVisible(),"Tools closes Studio overlay");

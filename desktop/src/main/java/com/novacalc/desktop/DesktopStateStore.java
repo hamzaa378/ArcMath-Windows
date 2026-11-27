@@ -24,6 +24,10 @@ public final class DesktopStateStore {
         return pathFor("NovaCalc", "novacalc");
     }
     private static Path pathFor(String windowsName,String linuxName){
+        // Portable development candidates use an isolated user-data directory.
+        // Ordinary installed builds keep their existing AppData/XDG paths.
+        String isolated=System.getProperty("arcmath.userDataDir","");
+        if(!isolated.isBlank())return Paths.get(isolated).toAbsolutePath().normalize().resolve("desktop-state.properties");
         String os=System.getProperty("os.name","").toLowerCase(Locale.ROOT);
         String local=System.getenv("LOCALAPPDATA");
         if(os.contains("win")){
@@ -82,6 +86,11 @@ public final class DesktopStateStore {
             for(int i=0;i<values.length;i++)p.setProperty("vector."+register.getKey()+"."+i,Double.toString(values[i]));
         }
         p.setProperty("table.f",m.tableF);p.setProperty("table.g",m.tableG);
+        for(CalculatorProfile profile:new CalculatorProfile[]{CalculatorProfile.ES,CalculatorProfile.CW,CalculatorProfile.ENHANCED}){
+            String[] pair=m.functionsFor(profile);
+            p.setProperty("functions."+profile.name()+".f",pair[0]);
+            p.setProperty("functions."+profile.name()+".g",pair[1]);
+        }
         p.setProperty("table.type",Integer.toString(m.tableType));
         p.setProperty("table.start",Double.toString(m.tableStart));
         p.setProperty("table.end",Double.toString(m.tableEnd));
@@ -184,7 +193,17 @@ public final class DesktopStateStore {
             for(int i=0;i<size;i++)v[i]=real(p,"vector."+name+"."+i,0);
             m.storedVectors.put(name,v);
         }
-        m.tableF=p.getProperty("table.f","");m.tableG=p.getProperty("table.g","");
+        // The previous v4.26.2 state file had one shared f/g pair. Migrate it
+        // only into its originally active profile; do not leak to other modes.
+        CalculatorProfile current=m.calculatorProfile();
+        for(CalculatorProfile calculator:new CalculatorProfile[]{CalculatorProfile.ES,CalculatorProfile.CW,CalculatorProfile.ENHANCED}){
+            String prefix="functions."+calculator.name()+".";
+            String defaultF=calculator==CalculatorProfile.ES?"x":"";
+            String defaultG=calculator==CalculatorProfile.ES?"x^2":"";
+            m.restoreFunctionsFor(calculator,
+                p.getProperty(prefix+"f",calculator==current?p.getProperty("table.f",defaultF):defaultF),
+                p.getProperty(prefix+"g",calculator==current?p.getProperty("table.g",defaultG):defaultG));
+        }
         m.tableStart=real(p,"table.start",1);
         m.tableEnd=real(p,"table.end",5);
         m.tableStep=real(p,"table.step",1);

@@ -1,1 +1,0 @@
-package android.graphics; public class Typeface {public static final int BOLD=1,NORMAL=0;public static Typeface MONOSPACE=new Typeface(),DEFAULT_BOLD=new Typeface();public static Typeface create(String name,int style){return null;} }

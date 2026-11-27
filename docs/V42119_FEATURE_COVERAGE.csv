@@ -1,7 +1,0 @@
-Area,Status,Exact scope,Remaining gap
-Persistent geometry,Extended,"AGCP1 rules and transactional constrained drags; AWS2 optional rules; 10 free points and 32 rules limit","Global constraints, continuous drag smoothness, branch tracking, touch device testing"
-CAS,Extended,"Exact 2-6 square rational linear systems; polynomial over linear integrals","General symbolic integration, assumptions, multi-variable systems"
-3D,Extended,"Optional bounded 3D explicit adaptive mesh with cache and domain gaps","Adaptive implicit isosurfaces, watertight geometry, GPU-level performance"
-Graph/statistics/workbook,Extended,"6 dynamic statistical range formulas and atomic insertion in Advanced worksheet","Range styling, larger data, inferential formula family, split-screen chart editing"
-Physical calculators,Preserved,"Six protected source hashes unchanged","Detailed real hardware artwork and device acceptance"
-Native APK,Unverified,"Windows build command included","SDK native build and real Android tests not run here"

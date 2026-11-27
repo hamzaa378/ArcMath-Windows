@@ -49,9 +49,10 @@ public final class V422PhysicalKeyParityTest {
         AndroidModeFlow base=new AndroidModeFlow(model);
         base.press("TOOLS");ok(base.stage()==AndroidModeFlow.Stage.EXPRESSION,"CW Base-N consumes TOOLS");
         base.press("FORMAT");base.press("FORMAT");
-        ok(base.view().title.contains("BIN"),"CW Base-N FORMAT cycles DEC→HEX→BIN");
+        ok(base.view().title.contains("Bin"),"CW Base-N FORMAT cycles DEC→HEX→BIN");
         keys(base,"1","0","1","0","EXE");
-        ok(base.fullText().contains("DEC: 10"),"CW Base-N signed-width evaluator");
+        ok(base.view().lines[1].endsWith("1010"),"CW Base-N signed-width evaluator");
+        keys(base,"FORMAT","FORMAT");ok(base.view().lines[1].equals("10"),"CW conversion preserves answer");
         AndroidModeFlow extra=new AndroidModeFlow(model);
         extra.press("CATALOG");
         ok(extra.stage()==AndroidModeFlow.Stage.MENU,"CW Base-N CATALOG opens physical menu");

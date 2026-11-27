@@ -13,6 +13,7 @@ import com.novacalc.app.math.PhysicalInputOutput;
 import com.novacalc.app.math.SymbolicMath;
 import com.novacalc.app.math.FractionMath;
 import com.novacalc.app.math.MathIOEvaluator;
+import com.novacalc.app.math.MathIOErrorMap;
 import com.novacalc.app.math.TableDisplayOptions;
 import java.util.Arrays;
 import java.util.ArrayDeque;
@@ -38,7 +39,69 @@ public final class DesktopModel {
     NumberTable storedNumberTable;
     // Android MainActivity retains these Distribution parameter defaults for the session.
     final Map<String,String> distributionParameterMemory=new LinkedHashMap<>();
-    String tableF="",tableG="";
+    String tableF="x",tableG="x^2";
+    // Android v4.21.37 stores independently defined f/g for each scientific
+    // profile. Commercial profiles have their own separate calculator state.
+    private final String[][] functionDefinitions=new String[3][2];
+    private static int functionSlot(CalculatorProfile profile){
+        // Commercial models have independent arithmetic state and must never
+        // alias the Advanced Studio function-definition cache.
+        return profile==CalculatorProfile.ES?0:profile==CalculatorProfile.CW?1:
+            profile==CalculatorProfile.ENHANCED?2:-1;
+    }
+    private void rememberFunctions(){
+        int slot=functionSlot(profile);
+        if(slot>=0){functionDefinitions[slot][0]=tableF;functionDefinitions[slot][1]=tableG;}
+    }
+    private void recallFunctions(){
+        int slot=functionSlot(profile);
+        if(slot<0){tableF="";tableG="";return;}
+        tableF=functionDefinitions[slot][0]==null?(slot==0?"x":""):functionDefinitions[slot][0];
+        tableG=functionDefinitions[slot][1]==null?(slot==0?"x^2":""):functionDefinitions[slot][1];
+    }
+    /** Keep the profile cache coherent when the Android Table editor changes
+     * definitions without going through the standalone FUNCTION form. */
+    void rememberCurrentFunctionDefinitions(){ rememberFunctions(); }
+    void clearActiveFunctionDefinitions(){
+        tableF="";tableG="";
+        rememberFunctions();
+    }
+    String[] functionsFor(CalculatorProfile source){
+        int slot=functionSlot(source);
+        if(slot<0)return new String[]{"",""};
+        if(source==profile)return new String[]{tableF,tableG};
+        return new String[]{functionDefinitions[slot][0]==null?(slot==0?"x":""):functionDefinitions[slot][0],
+            functionDefinitions[slot][1]==null?(slot==0?"x^2":""):functionDefinitions[slot][1]};
+    }
+    /** Android Define f/g: validate at x=1 against the other saved function,
+     * then update only the active scientific profile. Invalid definitions do
+     * not overwrite the last usable expression or another profile's data. */
+    /** Active profile definitions used by Android's expression evaluator. */
+    Map<String,String> activeFunctionDefinitions(){
+        Map<String,String> definitions=new java.util.HashMap<>();
+        if(tableF!=null&&!tableF.isBlank())definitions.put("f",tableF);
+        if(tableG!=null&&!tableG.isBlank())definitions.put("g",tableG);
+        return definitions;
+    }
+    public void defineFunction(boolean f,String expression){
+        if(expression==null||expression.trim().isEmpty())
+            throw new IllegalArgumentException("Function expression required");
+        java.util.Map<String,String> definitions=activeFunctionDefinitions();
+        definitions.put(f?"f":"g",expression);
+        java.util.Map<String,Complex> test=new java.util.HashMap<>(vars);
+        test.put("x",Complex.real(1));
+        Complex sample=Expression.eval(expression,angle,test,definitions);
+        if(!sample.finite())throw new IllegalArgumentException("Function must yield a finite value at x=1");
+        if(f)tableF=expression;else tableG=expression;
+        rememberFunctions();
+        status=(f?"f(x)":"g(x)")+" defined";
+    }
+    void restoreFunctionsFor(CalculatorProfile target,String f,String g){
+        int slot=functionSlot(target);
+        if(slot<0)throw new IllegalArgumentException("Scientific function profile required");
+        functionDefinitions[slot][0]=f==null?"":f;functionDefinitions[slot][1]=g==null?"":g;
+        if(target==profile)recallFunctions();
+    }
     int tableType=NumberTable.F_ONLY;
     double tableStart=1,tableEnd=5,tableStep=1;
     private int enhancedTableLimit=0;
@@ -106,6 +169,7 @@ public final class DesktopModel {
             if("Table".equals(mode)){storedNumberTable=null;tableF="";tableG="";}
             else if(naturalInput!=next.naturalInput){tableF="";tableG="";}
         }
+        if(changed&&invalidateTable&&cwLayout())rememberFunctions();
         naturalInput=next.naturalInput;
         naturalOutput=next.exactOutput;
         linearOutput=next.linearOutput;
@@ -165,7 +229,7 @@ public final class DesktopModel {
         }
         if(kind==0||kind==2){
             storedMatrices.clear();storedVectors.clear();storedNumberTable=null;
-            tableF="";tableG="";tableStart=1;tableEnd=5;tableStep=1;
+            clearActiveFunctionDefinitions();tableStart=1;tableEnd=5;tableStep=1;
         }
         if(kind==1||kind==2){
             for(String variable:vars.keySet())vars.put(variable,Complex.ZERO);
@@ -206,10 +270,61 @@ public final class DesktopModel {
     }
     public int tableLimit(int type){return TableDisplayOptions.maximumRows(cwLayout(),type,enhanced()?enhancedTableLimit:0);}
     private final StringBuilder input = new StringBuilder();
+    // Logical expression and physical LCD conversion token are intentionally
+    // separate, as in Android MainActivity 4.21.37. No arithmetic precision
+    // is lost to the human-readable label, and edits invalidate the label.
+    private String conversionExpression="",conversionLabel="";
+    public String lcdInput(){
+        return !conversionLabel.isEmpty()&&input.toString().equals(conversionExpression)?conversionLabel:input();
+    }
+    private void invalidateConversion(){conversionExpression="";conversionLabel="";}
+    /** Android MainActivity.catalogInsert: the same MathIO template must be created
+     * whether it came from CATALOG or the calculator keypad. The old Windows
+     * path appended bare prefixes and lost the editable denominator/arguments. */
+    public void insertCatalogToken(String token){
+        if(token==null||token.isEmpty())return;
+        if(naturalInput){
+            switch(token){
+                case "10^(":naturalEdit(MathIOEditingSession::tenPower);return;
+                case "logab(":naturalEdit(editor->editor.insertTemplate("logab(,)",6));return;
+                case "root(":case "nroot(":naturalEdit(editor->editor.insertTemplate("nroot(,)",6));return;
+                case "sqrt(":naturalEdit(editor->editor.insertTemplate("sqrt()",5));return;
+                case "cbrt(":naturalEdit(editor->editor.insertTemplate("cbrt()",5));return;
+                case "abs(":naturalEdit(editor->editor.insertTemplate("abs()",4));return;
+                default:break;
+            }
+        }
+        append(token);
+    }
+    /** Android's natural-display CATALOG calculus entries use the existing AST
+     * math templates. Non-natural input opens a form on Android; do not silently
+     * write an incomplete expression when Windows has no equivalent form. */
+    public boolean insertCatalogCalculus(String action){
+        if(!naturalInput)return false;
+        switch(action){
+            case "DERIVATIVE":naturalEdit(MathIOEditingSession::derivative);return true;
+            case "INTEGRAL":naturalEdit(MathIOEditingSession::integral);return true;
+            case "SUMMATION":naturalEdit(MathIOEditingSession::summation);return true;
+            default:return false;
+        }
+    }
+    public void insertCwConversion(int category,int entry){
+        String prior=input();
+        String expr=com.novacalc.app.math.CwCatalogData.applyExpression(category,entry,prior);
+        String label=com.novacalc.app.math.CwCatalogData.presentation(category,entry,prior);
+        setInput(expr);conversionExpression=expr;conversionLabel=label;
+    }
+    public void insertEsConversion(int index){
+        String prior=input();
+        String expr=com.novacalc.app.math.UnitConversions.applyExpression(index,prior);
+        String label=com.novacalc.app.math.UnitConversions.presentation(index,prior);
+        setInput(expr);conversionExpression=expr;conversionLabel=label;
+    }
     // Same authoritative AST editing session used by Android MainActivity.
     private final MathIOEditingSession mathEditor=new MathIOEditingSession();
     private boolean pendingNaturalIns;
     private void publishMathIO(){
+        invalidateConversion();
         input.setLength(0);input.append(mathEditor.source());cursor=mathEditor.caret();
         showingResult=false;resultPage=0;
     }
@@ -264,7 +379,8 @@ public final class DesktopModel {
     }
     public void switchCalculatorProfile(CalculatorProfile next){
         if(next==null)throw new IllegalArgumentException("Profile");
-        profile=next;mode=profile==CalculatorProfile.ES?ES_MODES[0]:CW_APPS[0];
+        rememberFunctions();
+        profile=next;recallFunctions();mode=profile==CalculatorProfile.ES?ES_MODES[0]:CW_APPS[0];
         if(profile==CalculatorProfile.ES||profile==CalculatorProfile.CW||profile==CalculatorProfile.ENHANCED)
             applyInputOutput(physicalInputOutput(),false);
         storedNumberTable=null;tableType=profile==CalculatorProfile.ES?NumberTable.F_ONLY:NumberTable.BOTH;
@@ -278,6 +394,7 @@ public final class DesktopModel {
             "Mode selected; editor opens in this window";
     }
     public void clearEntry(){
+        invalidateConversion();
         input.setLength(0);cursor=0;resultPage=0;showingResult=false;result="";
         mathEditor.loadLegacy("",0);pendingNaturalIns=false;
     }
@@ -316,7 +433,7 @@ public final class DesktopModel {
     }
     public void setAngle(Expression.Angle next){if(next==null)throw new IllegalArgumentException("Angle");angle=next;status="Angle: "+next;}
     public void setFormat(DisplayFormat.Mode mode,int digits){display.set(mode,digits);reformatResult();status="Display: "+mode;}
-    public void reformatResult(){if(showingResult && !result.startsWith("ERROR"))result=complexResultText(answer);resultPage=0;}
+    public void reformatResult(){if(showingResult && !result.startsWith("ERROR")&&!result.endsWith("ERROR"))result=complexResultText(answer);resultPage=0;}
     public void setDecimalComma(boolean value){display.setDecimalComma(value);}
     public void setDigitSeparator(boolean value){display.setDigitSeparator(value);}
     /** Android accept(Complex.real(...)): an app's scalar result updates Ans.
@@ -373,9 +490,9 @@ public final class DesktopModel {
             String source=input.toString();
             Complex candidate;
             if(naturalInput&&source.indexOf(':')<0)
-                candidate=MathIOEvaluator.eval(mathEditor.document(),angle,vars,java.util.Collections.emptyMap());
+                candidate=MathIOEvaluator.eval(mathEditor.document(),angle,vars,activeFunctionDefinitions());
             else{
-                Complex[] statements=MathIOEvaluator.evalStatements(source,angle,vars,java.util.Collections.emptyMap());
+                Complex[] statements=MathIOEvaluator.evalStatements(source,angle,vars,activeFunctionDefinitions());
                 candidate=statements[statements.length-1];
             }
             if(!candidate.finite())throw new ArithmeticException("Non-finite result");
@@ -399,7 +516,7 @@ public final class DesktopModel {
                 while(history.size()>HISTORY_LIMIT)history.removeLast();
             }
         }catch(IllegalArgumentException|ArithmeticException ex){
-            result="ERROR: "+ex.getMessage();resultPage=0;showingResult=true;status="Input error";
+            result=MathIOErrorMap.classify(ex,cwLayout(),mode);resultPage=0;showingResult=true;status="Input error: "+ex.getMessage();
         }
     }
     public void press(String key){
@@ -432,7 +549,11 @@ public final class DesktopModel {
             showingResult=false;shift=false;alpha=false;return;
         }
         if("LEFT".equals(key)||"RIGHT".equals(key)||"UP".equals(key)||"DOWN".equals(key)){
-            if(showingResult){stepPage("LEFT".equals(key)||"UP".equals(key)?-1:1);return;}
+            if(showingResult){
+                if(result.endsWith("ERROR")&&(key.equals("LEFT")||key.equals("RIGHT"))){
+                    showingResult=false;result="";mathEditor.placeCaret(key.equals("LEFT")?0:input.length());cursor=mathEditor.caret();return;
+                }
+                stepPage("LEFT".equals(key)||"UP".equals(key)?-1:1);return;}
             if(naturalInput)mathEditor.navigate(key);
             else mathEditor.placeCaret(cursor+("LEFT".equals(key)?-1:"RIGHT".equals(key)?1:0));
             cursor=mathEditor.caret();return;
@@ -459,7 +580,7 @@ public final class DesktopModel {
             status="SHIFT + "+key+" requires an app-specific menu or action";return;
         }
         if(alpha){
-            String token=profile==CalculatorProfile.ES?PhysicalKeyMap.alphaToken(key):null;
+            String token=profile==CalculatorProfile.ES?("CALC".equals(key)?"=":PhysicalKeyMap.alphaToken(key)):null;
             alpha=false;
             if(token!=null){append(token);return;}
             status="ALPHA action not yet mapped for "+key;return;
@@ -486,7 +607,7 @@ public final class DesktopModel {
             case "×":case "*":append("*");break;
             case "÷":case "/":append("/");break;
             case "−":case "-":append("-");break;
-            case "(-)":append("-");break;
+            case "(-)":if(showingResult)clearEntry();append("-");break;
             case "π":append("π");break;
             case "√":
                 if(naturalInput)naturalEdit(editor->editor.insertTemplate("sqrt()",5));
@@ -503,6 +624,10 @@ public final class DesktopModel {
             case "∫":if(naturalInput)naturalEdit(MathIOEditingSession::integral);break;
             case "d/dx":if(naturalInput)naturalEdit(MathIOEditingSession::derivative);break;
             case "sin":case "cos":case "tan":append(key+"(");break;
+            case "ENG":
+                if(profile==CalculatorProfile.ES&&"CMPLX".equals(mode))append("i");
+                else status="Key pending desktop mapping: "+key;
+                break;
             case "S⇔D":status="Use Display menu to change output format";break;
             case "SETTINGS":status="Use the Angle / Display menus";break;
             default:

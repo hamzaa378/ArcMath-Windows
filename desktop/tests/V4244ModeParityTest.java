@@ -85,7 +85,7 @@ public final class V4244ModeParityTest {
         pick(flow,0);at(flow,AndroidModeFlow.Stage.FORM);
         yes(flow.fullText().contains("Matrix A")&&flow.fullText().contains("MatA")&&flow.fullText().contains("Matrix B"),
             "Android matrix addition asks which registers to use in LCD");
-        press(flow,"EXE","EXE");at(flow,AndroidModeFlow.Stage.RESULT);
+        press(flow,"EXE","EXE");at(flow,AndroidModeFlow.Stage.MATRIX_RESULT);
         double[][] sum=model.storedMatrices.get("MatAns");
         yes(sum!=null&&sum.length==2&&sum[0][0]==3&&sum[0][1]==3&&sum[1][0]==4&&sum[1][1]==6,
             "Matrix addition uses chosen registers and stores MatAns");
@@ -95,8 +95,11 @@ public final class V4244ModeParityTest {
         yes(flow.fullText().contains("det(A)"),"Determinant follows Android register form");
         model.selectMode("Matrix");flow=new AndroidModeFlow(model);
         press(flow,"VARIABLE");pick(flow,4);pick(flow,9);at(flow,AndroidModeFlow.Stage.FORM);
-        press(flow,"EXE","AC","2",".","5");flow.press("EXE");at(flow,AndroidModeFlow.Stage.FORM);
-        yes(flow.notice().contains("integer"),"Noninteger matrix power rejected without silent truncation");
+        press(flow,"EXE","AC","2",".","5");flow.press("EXE");at(flow,AndroidModeFlow.Stage.FORM_ERROR);
+        yes(flow.fullText().contains("INPUT ERROR")&&flow.fullText().contains("Math ERROR"),
+            "Noninteger matrix power is rejected with Android-style INPUT ERROR screen");
+        press(flow,"BACK");at(flow,AndroidModeFlow.Stage.FORM);
+        yes(flow.fullText().contains("2.5"),"Invalid scalar retained for editing after BACK");
     }
     private static void equation(DesktopModel model){
         model.selectMode("Equation");AndroidModeFlow flow=new AndroidModeFlow(model);

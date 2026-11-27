@@ -51,7 +51,7 @@ public final class DeviceMenuController {
     public View view(){
         if(!pendingEsFormat.isEmpty())return new View("ES • "+pendingEsFormat+" → "+
             (pendingEsFormat.equals("NORM")?"1 / 2":"digit 0–9"),new String[0],0,notice);
-        return current==null?null:new View(current.title,current.entries.clone(),current.selected,notice);
+        return current==null?null:new View(current.title,current.entries.clone(),current.selected,notice,current.children);
     }
     public void close(){current=null;history.clear();notice="";pendingEsFormat="";}
     private void start(String title,String[] entries,IntConsumer select){close();current=new Page(title,entries,select);}
@@ -119,7 +119,13 @@ public final class DeviceMenuController {
             if(selected<current.entries.length)activate(selected);
         }
     }
-    public void choose(int index){activate(index);}
+    /** LCD tap selects a visible row. The Android controller highlights the row
+     * before entering; keep that selection when a submenu is dismissed. */
+    public void choose(int index){
+        if(current!=null&&index>=0&&index<current.entries.length){
+            current.selected=index;activate(index);
+        }
+    }
     private void activate(int index){
         Page page=current;
         if(page==null||index<0||index>=page.entries.length)return;
@@ -244,8 +250,18 @@ public final class DeviceMenuController {
         }
         action.accept(command);close();
     }
+    /** Android ES SHIFT+8 CONV: insert command in the expression and use
+     * implicit Ans when the input is empty. No made-up default operand. */
+    public void esConversions(){
+        start("ES • CONV",com.novacalc.app.math.UnitConversions.NAMES,
+            i->{action.accept("ES_CONVERT:"+i);close();});
+    }
     public void functions(){
         openCatalog(CatalogModel.functions(),true);
+    }
+    /** Android function key inside Define f/g offers ONLY the opposite function. */
+    public void functionsInsideDefinition(boolean editingF){
+        openCatalog(CatalogModel.functionInsideDefinition(editingF),true);
     }
     public void variables(){
         final String[] vars=model.cwLayout()?new String[]{"A","B","C","D","E","F","x","y","z"}:
