@@ -103,8 +103,12 @@ public final class DesktopModel {
             }catch(RuntimeException ex){failure=ex;}
         }
         if(!valid){
-            if(failure!=null)throw failure;
-            throw new IllegalArgumentException("Function does not produce a finite sample value");
+            // Syntax/unrecognized functions are errors at registration.
+            // A domain failure or unresolved/cyclic reference is reported
+            // only when the stored definition is actually evaluated.
+            if(failure!=null && !(failure instanceof ArithmeticException)
+                    && !String.valueOf(failure.getMessage()).matches("(?is).*(circular|define [fg]\\(x\\)|real value required|division by zero|domain|integer required).*"))
+                throw failure;
         }
         if(f)tableF=expression;else tableG=expression;
         rememberFunctions();
@@ -145,7 +149,8 @@ public final class DesktopModel {
     private int cwInputOutputChoice=0,esInputOutputChoice=0,advancedInputOutputChoice=0;
     private boolean engineerSymbols,mixedFractions,complexPolar,smallLineFont;
     private boolean statFrequencyDefault;
-    private int cwQrVersion=3,autoPowerOffMinutes=10;
+    static final int DEFAULT_CW_QR_VERSION=11;
+    private int cwQrVersion=DEFAULT_CW_QR_VERSION,autoPowerOffMinutes=10;
     public int cwQrVersion(){return cwQrVersion;}
     public void setCwQrVersion(int version){
         if(version!=3&&version!=11)throw new IllegalArgumentException("CW QR version must be 3 or 11");
@@ -220,10 +225,29 @@ public final class DesktopModel {
     public void setStatFrequencyDefault(boolean enabled){statFrequencyDefault=enabled;}
     /** Android MainActivity.complexResultText, applied only to Complex/CMPLX. */
     private String complexResultText(Complex z){
-        if(!(complexPolar && ("CMPLX".equals(mode)||"Complex".equals(mode))))return display.complex(z);
+        if(!(complexPolar && ("CMPLX".equals(mode)||"Complex".equals(mode))))return rectangularResult(z,false);
         double theta=angle==Expression.Angle.DEG?Math.toDegrees(z.arg()):
                      angle==Expression.Angle.GRAD?z.arg()*200/Math.PI:z.arg();
-        return display.format(z.abs())+"∠"+display.format(theta);
+        return display.format(z.abs())+complexSeparator("∠")+display.format(theta);
+    }
+    private String complexSeparator(String symbol){
+        return profile==CalculatorProfile.CW&&"Complex".equals(mode)&&!naturalOutput?"\n"+symbol:symbol;
+    }
+    private String rectangularResult(Complex z,boolean exactPolarInput){
+        if(profile!=CalculatorProfile.CW||!"Complex".equals(mode)||z.im==0)return display.complex(z);
+        if(!naturalOutput)return display.format(z.re)+"\n"+display.format(z.im)+"i";
+        if(exactPolarInput&&(display.mode()==DisplayFormat.Mode.NORM1||display.mode()==DisplayFormat.Mode.NORM2)){
+            String re=knownRadical(z.re),im=knownRadical(Math.abs(z.im));
+            if(re!=null&&im!=null)return re+(z.im<0?" − ":" + ")+im+"i";
+        }
+        return display.complex(z);
+    }
+    private static String knownRadical(double value){
+        for(int k:new int[]{2,3,5,6,7,10}){
+            double root=Math.sqrt(k);
+            if(Math.abs(Math.abs(value)-root)<=4*Math.ulp(root))return (value<0?"−":"")+"√"+k;
+        }
+        return null;
     }
     public void setComplexPolar(boolean polar){complexPolar=polar;}
     public boolean mixedFractions(){return mixedFractions;}
@@ -232,6 +256,14 @@ public final class DesktopModel {
     public boolean engineeringSymbols(){return engineerSymbols;}
     public void setSmallLineFont(boolean enabled){smallLineFont=enabled;}
     public boolean smallLineFont(){return smallLineFont;}
+    private int cwContrast=4;
+    public int cwContrast(){return cwContrast;}
+    public void setCwContrast(int level){cwContrast=Math.max(0,Math.min(8,level));}
+    private float desktopLcdScale=1f;
+    public float desktopLcdScale(){return desktopLcdScale;}
+    public void setDesktopLcdScale(float scale){
+        desktopLcdScale=Float.isFinite(scale)?Math.max(.85f,Math.min(1.4f,scale)):1f;
+    }
     /** CW reset scopes mirror the shared Android CwResetPolicy categories. */
     public void reset(int kind){
         if(kind<0||kind>2)throw new IllegalArgumentException("Reset kind");
@@ -241,7 +273,8 @@ public final class DesktopModel {
             display.setDecimalComma(false);display.setDigitSeparator(false);
             restoreInputOutputChoices(0,0,0);
             engineerSymbols=false;mixedFractions=false;complexPolar=false;smallLineFont=false;statFrequencyDefault=false;
-            cwQrVersion=3;autoPowerOffMinutes=10;
+            cwQrVersion=DEFAULT_CW_QR_VERSION;
+            if(kind==2)autoPowerOffMinutes=10;
         }
         if(kind==0||kind==2){
             storedMatrices.clear();storedVectors.clear();storedNumberTable=null;
@@ -351,9 +384,20 @@ public final class DesktopModel {
         status="Ready to correct expression";return true;
     }
     private void publishMathIO(){
+        if(profile==CalculatorProfile.ES&&esExpressionBytes(mathEditor.source())>99){
+            mathEditor.loadLegacy(input.toString(),Math.min(cursor,input.length()));
+            status="Expression input is limited to 99 bytes";
+            return;
+        }
         errorState=null;invalidateConversion();replayIndex=-1;displayedScalar=null;displayedExact=null;
         input.setLength(0);input.append(mathEditor.source());cursor=mathEditor.caret();
         showingResult=false;resultPage=0;
+    }
+    static int esExpressionBytes(String source){
+        int units=0;
+        java.util.regex.Matcher m=java.util.regex.Pattern.compile("(?i)[a-z][a-z0-9]*\\(|Ans|[0-9]|[^\\s]").matcher(source);
+        while(m.find())units++;
+        return units;
     }
     public MathIOEditingSession mathEditor(){return mathEditor;}
     public void undo(){if(mathEditor.undo())publishMathIO();}
@@ -385,6 +429,13 @@ public final class DesktopModel {
         invalidateConversion();result=event.formattedResult;displayedScalar=event.value;displayedExact=event.exact;
         showingResult=true;resultPage=0;
         status="Replay "+(replayIndex+1)+" of "+physicalReplay.size();return true;
+    }
+    /** Older replay pairs above the active pair; newest first for bottom-up LCD placement. */
+    java.util.List<HistoryItem> previousLinearPairs(int count){
+        int first=Math.max(0,replayIndex+1);
+        if(replayIndex<0&&showingResult)first=1;
+        first=Math.min(first,physicalReplay.size());
+        return java.util.List.copyOf(physicalReplay.subList(first,Math.min(first+count,physicalReplay.size())));
     }
     private void resetPhysicalReplay(){physicalReplay.clear();replayIndex=-1;}
     private final Map<CalculatorProfile,Deque<HistoryItem>> studioLog=new java.util.EnumMap<>(CalculatorProfile.class);
@@ -451,6 +502,7 @@ public final class DesktopModel {
             "Mode selected; editor opens in this window";
     }
     public void clearEntry(){
+        endEngineeringConversion();
         errorState=null;invalidateConversion();replayIndex=-1;displayedScalar=null;displayedExact=null;
         input.setLength(0);cursor=0;resultPage=0;showingResult=false;result="";
         mathEditor.loadLegacy("",0);pendingNaturalIns=false;
@@ -501,7 +553,7 @@ public final class DesktopModel {
         if(validResultForFormat())presentResult(displayedExact!=null?displayedExact:complexResultText(visibleScalar()));
     }
     void formatRectangular(){
-        if(validResultForFormat())presentResult(display.complex(visibleScalar()));
+        if(validResultForFormat())presentResult(rectangularResult(visibleScalar(),input.indexOf("∠")>=0));
     }
     private void formatEsToggle(boolean mix){
         if(!validResultForFormat()||displayedScalar==null)return;
@@ -541,6 +593,39 @@ public final class DesktopModel {
     public void stepPage(int direction){
         int pages=profile()==Profile.CW?CwLcdPolicy.resultPage(result,0).pages:LcdTextViewport.page(result,18,2,0).pages;
         resultPage=Math.max(0,Math.min(pages-1,resultPage+direction));
+    }
+    private Integer engExponent;
+    private double engValue;
+    public boolean engineeringConversion(){return engExponent!=null;}
+    public void startEngineeringConversion(double value){
+        engValue=value;
+        engExponent=value==0?0:(int)(Math.floor(Math.log10(Math.abs(value))/3)*3);
+        showEngineering();
+    }
+    private void showEngineering(){
+        double mantissa=engValue/Math.pow(10,engExponent);
+        String digits=java.math.BigDecimal.valueOf(mantissa).round(new java.math.MathContext(10))
+            .stripTrailingZeros().toPlainString();
+        presentResult(digits+"E"+engExponent);
+    }
+    public void endEngineeringConversion(){engExponent=null;}
+    public boolean engineeringKey(String key){
+        if(engExponent==null||"SHIFT".equals(key))return false;
+        if("LEFT".equals(key)||"RIGHT".equals(key)){
+            int next=engExponent+("LEFT".equals(key)?3:-3);
+            // Keep the mantissa usable on the physical LCD.
+            if(next>=-99&&next<=99&&
+                (engValue==0||Math.abs(next-(int)(Math.floor(Math.log10(Math.abs(engValue))/3)*3))<=12)){
+                engExponent=next;showEngineering();
+            }
+            return true;
+        }
+        if(java.util.Set.of("AC","BACK","EXE","OK","=","ON","OFF","HOME","SETTINGS","FORMAT").contains(key)){
+            endEngineeringConversion();
+            if("BACK".equals(key)||"EXE".equals(key)||"OK".equals(key)||"=".equals(key))return true;
+            return false;
+        }
+        return true;
     }
     public LcdTextViewport.Page cwResultPage(){return CwLcdPolicy.resultPage(result,resultPage);}
     public void append(String token){
@@ -594,7 +679,7 @@ public final class DesktopModel {
                 candidate=statements[statements.length-1];
             }
             candidate=physicalNumericValue(candidate);
-            String nextResult=complexResultText(candidate);
+            String nextResult=source.contains("∠")&&!complexPolar?rectangularResult(candidate,true):complexResultText(candidate);
             // Store exact form separately even when the initial presentation
             // is decimal. Do not re-evaluate the expression or replace Ans.
             String exact=null;

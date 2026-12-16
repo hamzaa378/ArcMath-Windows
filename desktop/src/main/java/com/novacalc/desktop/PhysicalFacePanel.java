@@ -471,6 +471,12 @@ public final class PhysicalFacePanel extends JPanel {
         g.setPaint(new GradientPaint(30,78,studioSkin?new Color(205,219,193):cw?new Color(225,231,220):new Color(205,220,196),
                    390,255,studioSkin?StudioTheme.LCD:cw?LCD_CW:LCD_ES));
         g.fillRoundRect(28,78,364,178,3,3);
+        if(physicalCW()&&model.cwContrast()!=4){
+            int offset=model.cwContrast()-4;
+            var glow=g.create();
+            glow.setColor(offset>0?new Color(13,33,22,offset*17):new Color(255,255,250,-offset*20));
+            glow.fillRoundRect(28,78,364,178,3,3);glow.dispose();
+        }
         stroke(g,new Color(126,147,136),.8f);g.drawRoundRect(29,79,362,176,3,3);
         g.setClip(31,80,357,174);
         if(!model.isPowered()){g.setClip(null);return;}
@@ -496,6 +502,10 @@ public final class PhysicalFacePanel extends JPanel {
         if(hardwareView!=null){drawHardwareView(g);g.setClip(null);return;}
         if(workspaceTitle!=null){drawWorkspacePreview(g);g.setClip(null);return;}
         if(physicalCW()&&model.errorState()!=null){drawCwError(g,model.errorState().label());g.setClip(null);return;}
+        if(physicalCW()&&!model.naturalInput()&&
+                java.util.Set.of("Calculate","Complex").contains(model.mode())){
+            drawLinearCalculation(g);g.setClip(null);return;
+        }
         String expr=model.lcdInput();
         if(!model.enhanced())expr=expr.replace("*","×").replace("/","÷");
         if(expr.isEmpty()&&!model.showingResult()){
@@ -536,6 +546,41 @@ public final class PhysicalFacePanel extends JPanel {
         g.setClip(null);
     }
 
+    int linearRowCapacity(){return model.smallLineFont()?6:4;}
+    private void drawLinearCalculation(Graphics2D g){
+        int rows=linearRowCapacity(),step=rows==6?23:34,size=rows==6?15:20;
+        String expression=lcdExpression(model.lcdInput());
+        boolean result=model.showingResult();
+        boolean empty=expression.isEmpty()&&!result;
+        if(empty&&model.previousLinearPairs(1).isEmpty()){blankCwCaret(g,42,119);return;}
+        int bottom=244;
+        var previous=model.previousLinearPairs((rows-(result?2:1))/2);
+        int offset=result?2:1;
+        for(var pair:previous){
+            numericLine(g,lcdNumber(pair.formattedResult).replace('\n',' '),374,bottom-step*offset,334,size,true);
+            numericLine(g,lcdExpression(pair.expression),40,bottom-step*(offset+1),334,size,false);
+            offset+=2;
+        }
+        if(result){
+            var page=model.cwResultPage();
+            numericLine(g,expression,40,bottom-step,333,size,false);
+            String join=model.fullResult().contains("\n")?" ":"";
+            numericLine(g,lcdNumber(page.lines[0]+(page.lines[1].isEmpty()?"":join+page.lines[1])),374,bottom,331,size,true);
+            if(page.pages>1)
+                lcdText(g,(page.hasPrevious?"◀ ":"")+(page.index+1)+"/"+page.pages+(page.hasNext?" ▶":""),40,253,100,9,false);
+        }else drawLinearDraft(g,bottom,size);
+    }
+    private void drawLinearDraft(Graphics2D g,int baseline,int size){
+        String raw=model.lcdInput();
+        int at=Math.max(0,Math.min(raw.length(),model.cursor()));
+        if(at>0&&at<raw.length()&&Character.isLowSurrogate(raw.charAt(at)))at--;
+        int budget=Math.max(8,(int)(333/(size*.65f*typeScale))-3);
+        int leftCount=raw.codePointCount(0,at),rightCount=raw.codePointCount(at,raw.length());
+        int start=raw.offsetByCodePoints(at,-Math.min(leftCount,Math.max(budget/2,budget-rightCount)));
+        int end=raw.offsetByCodePoints(start,Math.min(budget,raw.codePointCount(start,raw.length())));
+        numericLine(g,(start>0?"◀":"")+lcdExpression(raw.substring(start,at))+"│"+
+            lcdExpression(raw.substring(at,end))+(end<raw.length()?"▶":""),40,baseline,333,size,false);
+    }
     private void drawCwError(Graphics2D g,String label){
         lcdText(g,label,40,133,334,22,false);
         stroke(g,INK,2f);int[] xs={210,186,234},ys={150,195,195};g.drawPolygon(xs,ys,3);
@@ -545,8 +590,8 @@ public final class PhysicalFacePanel extends JPanel {
     }
     private boolean drawNaturalInput(Graphics2D g){
         try{
-            var plan=model.showingResult()?com.novacalc.app.math.NaturalMathLayout.layoutResult(model.input(),22f):
-                com.novacalc.app.math.NaturalMathLayout.layout(model.input(),model.cursor(),22f);
+            var plan=model.showingResult()?com.novacalc.app.math.NaturalMathLayout.layoutResult(model.input(),22f*typeScale):
+                com.novacalc.app.math.NaturalMathLayout.layout(model.input(),model.cursor(),22f*typeScale);
             if(plan.width<=0)return false;
             float scale=Math.min(1f,Math.min(336f/plan.width,57f/Math.max(1,plan.bottom-plan.top)));
             if(scale<.55f)return false;
@@ -559,15 +604,26 @@ public final class PhysicalFacePanel extends JPanel {
         }catch(RuntimeException ex){return false;}
     }
 
+    private static String naturalTerm(String value){
+        String source=java.util.regex.Pattern.compile("√([0-9]+)").matcher(value.replace('−','-')).replaceAll("sqrt($1)");
+        int slash=source.lastIndexOf('/');
+        return slash>0?"("+source.substring(0,slash)+")/("+source.substring(slash+1)+")":source;
+    }
+
     /** Android-style structured mathematical output: stacked fractional values and
      * radical/pi glyph rules occupy the same LCD result region. Purely visual;
      * all underlying answer digits remain in the shared math model. */
     private boolean drawNaturalResult(Graphics2D g,String value){
+        if(physicalCW()&&value!=null&&value.contains("\n")&&model.mode().equals("Complex")){
+            String[] parts=value.split("\n",2);numericLine(g,lcdNumber(parts[0]),374,189,334,22,true);
+            numericLine(g,lcdNumber(parts[1]),374,231,334,22,true);return true;
+        }
+        if(model.engineeringConversion())lcdText(g,"◀▶",383,249,80,11,true);
         if(physicalCW()&&value!=null&&value.matches("[−-]?[0-9][0-9.,]*E[+-]?[0-9]+")){
             int e=value.indexOf('E');String mantissa=value.substring(0,e)+"×10";
             String exponent=value.substring(e+1);
             try{exponent=Integer.toString(Integer.parseInt(exponent));}catch(NumberFormatException ignored){}
-            Font main=new Font(Font.MONOSPACED,Font.PLAIN,23),small=new Font(Font.MONOSPACED,Font.PLAIN,15);
+            Font main=new Font(Font.MONOSPACED,Font.PLAIN,Math.round(23*typeScale)),small=new Font(Font.MONOSPACED,Font.PLAIN,Math.round(15*typeScale));
             int mw=g.getFontMetrics(main).stringWidth(mantissa),ew=g.getFontMetrics(small).stringWidth(exponent);
             if(mw+ew<=334){g.setFont(main);g.setColor(INK);g.drawString(mantissa,374-mw-ew,231);g.setFont(small);g.drawString(exponent,374-ew,214);return true;}
         }
@@ -581,27 +637,36 @@ public final class PhysicalFacePanel extends JPanel {
             if(space<0&&(numerator.startsWith("-")||numerator.startsWith("−"))){
                 whole="−";numerator=numerator.substring(1);
             }
-            Font small=new Font(Font.SANS_SERIF,Font.PLAIN,18);
-            Font big=new Font(Font.SANS_SERIF,Font.PLAIN,23);
+            Font small=new Font(Font.SANS_SERIF,Font.PLAIN,Math.round(18*typeScale));
+            Font big=new Font(Font.SANS_SERIF,Font.PLAIN,Math.round(23*typeScale));
             FontMetrics metrics=g.getFontMetrics(small);
             int fWidth=Math.max(metrics.stringWidth(numerator),metrics.stringWidth(denominator))+12;
             int wholeWidth=whole.isEmpty()?0:g.getFontMetrics(big).stringWidth(whole)+8;
-            if(fWidth+wholeWidth>334)return false;
+            if(fWidth+wholeWidth>334){
+                float fit=332f/(fWidth+wholeWidth);
+                small=small.deriveFont(small.getSize2D()*fit);big=big.deriveFont(big.getSize2D()*fit);
+                metrics=g.getFontMetrics(small);
+                fWidth=Math.max(metrics.stringWidth(numerator),metrics.stringWidth(denominator))+12;
+                wholeWidth=whole.isEmpty()?0:g.getFontMetrics(big).stringWidth(whole)+8;
+                if(fWidth+wholeWidth>334)return false;
+            }
             int right=370,cx=right-fWidth/2;
-            if(!whole.isEmpty())text(g,whole,right-fWidth-wholeWidth,225,23,INK,false,false);
-            text(g,numerator,cx,212,18,INK,false,true);
+            if(!whole.isEmpty())text(g,whole,right-fWidth-wholeWidth,225,big.getSize2D(),INK,false,false);
+            text(g,numerator,cx,212,small.getSize2D(),INK,false,true);
             stroke(g,INK,1.6f);g.drawLine(cx-fWidth/2,217,cx+fWidth/2,217);
-            text(g,denominator,cx,236,18,INK,false,true);
+            text(g,denominator,cx,217+Math.round(small.getSize2D()+2),small.getSize2D(),INK,false,true);
             return true;
         }
-        if(!value.matches("[−-]?(?:[0-9]+)?(?:√[0-9]+|π)(?:/[0-9]+)?"))return false;
-        String source=value.replace('−','-');
-        java.util.regex.Matcher radical=java.util.regex.Pattern.compile("√([0-9]+)").matcher(source);
-        source=radical.replaceAll("sqrt($1)");
-        int slash=source.lastIndexOf('/');
-        if(slash>0)source="("+source.substring(0,slash)+")/("+source.substring(slash+1)+")";
+        String source;
+        var complex=java.util.regex.Pattern.compile("([−-]?[0-9]*(?:√[0-9]+)?(?:/[0-9]+)?) ([+−-]) ([0-9]*(?:√[0-9]+)?(?:/[0-9]+)?)i").matcher(value);
+        if(complex.matches()&&(!complex.group(1).isEmpty()||!complex.group(3).isEmpty())&&(value.contains("√")||value.contains("/"))){
+            source=naturalTerm(complex.group(1))+complex.group(2).replace('−','-')+naturalTerm(complex.group(3))+"i";
+        }else{
+            if(!value.matches("[−-]?(?:[0-9]+)?(?:√[0-9]+|π)(?:/[0-9]+)?"))return false;
+            source=naturalTerm(value);
+        }
         com.novacalc.app.math.NaturalMathLayout.Plan plan;
-        try{plan=com.novacalc.app.math.NaturalMathLayout.layoutResult(source,25f);}
+        try{plan=com.novacalc.app.math.NaturalMathLayout.layoutResult(source,25f*typeScale);}
         catch(RuntimeException ex){return false;}
         if(plan.width<=0)return false;
         float scale=Math.min(1f,Math.min(330f/plan.width,57f/Math.max(1f,plan.bottom-plan.top)));
@@ -743,6 +808,7 @@ public final class PhysicalFacePanel extends JPanel {
     }
     private void drawModePrompt(Graphics2D g,HardwareModeSession.View v){
         String row=v.lines[0];int split=row.indexOf(": ");
+        if(row.startsWith("f(X)=")){row="f(x): "+row.substring(5);split=row.indexOf(": ");}
         String label=split<0?v.title:row.substring(0,split);
         String value=split<0?row:row.substring(split+2);
         String prefix=label.equals("f(x)")?(model.cwLayout()?"f(x)=":"f(X)="):label.equals("x value")?"x=":label;
@@ -803,10 +869,12 @@ public final class PhysicalFacePanel extends JPanel {
             if(!v.title.startsWith("SOLVER"))lcdText(g,v.lines[0],40,126,334,14,false);
             if(v.title.startsWith("SOLVER")){
                 // The root and L−R residual occupy separate rows; neither is footer text.
-                int first=v.lines[0].indexOf(" = ");
+                String root=v.lines[v.lines.length-2];
+                if(v.lines.length>=3)numericLine(g,lcdExpression(v.lines[0]),41,136,330,18,false);
+                int first=root.indexOf(" = ");
                 if(first>=0){
-                    lcdText(g,v.lines[0].substring(0,first)+"=",41,144,98,17,false);
-                    numericLine(g,lcdNumber(v.lines[0].substring(first+3)),374,166,250,21,true);
+                    lcdText(g,root.substring(0,first)+"=",41,177,98,17,false);
+                    numericLine(g,lcdNumber(root.substring(first+3)),374,177,250,21,true);
                 }
                 lcdText(g,label.replace('-', '−'),41,201,104,16,false);
                 numericLine(g,lcdNumber(value),374,229,285,21,true);
@@ -1061,6 +1129,7 @@ public final class PhysicalFacePanel extends JPanel {
         // category menus use the available LCD area for four readable rows.
         boolean dimension=title.contains("MATRIX SIZE?")||title.contains("Dimension?");
         if(dimension)lcdText(g,title.contains("MATRIX SIZE?")?"Matrix Size?":"Vector Dimension?",38,124,342,16,false);
+        int active=DeviceMenuController.activeCwRadio(model,title);
         int first=CwLcdPolicy.firstRow(selected,items.length);
         int n=Math.min(CwLcdPolicy.MENU_ROWS,items.length);
         for(int row=0;row<n;row++){
@@ -1068,9 +1137,15 @@ public final class PhysicalFacePanel extends JPanel {
             boolean on=at==selected;Color ink=on?WHITE:INK;
             if(on)fill(g,new Color(49,66,55),CwLcdPolicy.MENU_LEFT,top,CwLcdPolicy.MENU_RIGHT-CwLcdPolicy.MENU_LEFT,CwLcdPolicy.MENU_STEP,0);
             String label=items[at];
-            lcdText(g,label,46,top+20,310,17,false,ink);
+            if(active!=-2){
+                stroke(g,ink,1.3f);
+                g.drawOval(47,top+9,12,12);
+                if(at==active){g.setColor(ink);g.fillOval(50,top+12,7,7);}
+            }
+            lcdText(g,label,active==-2?46:67,top+20,active==-2?310:289,17,false,ink);
             if(at<children.length&&children[at])lcdText(g,"›",367,top+20,12,17,false,ink);
         }
+        if("CW • QR Code".equals(title))lcdText(g,"QR generation not supported",46,239,330,13,false);
         if(items.length>n){int travel=CwLcdPolicy.MENU_ROWS*CwLcdPolicy.MENU_STEP;
             int thumb=Math.max(7,travel*n/items.length);
             fill(g,new Color(105,124,112),382,CwLcdPolicy.MENU_TOP+(travel-thumb)*first/(items.length-n),3,thumb,0);
@@ -1321,6 +1396,15 @@ public final class PhysicalFacePanel extends JPanel {
         }
     }
     private void drawOverlay(Graphics2D g){
+        if(physicalCW()&&"CW • Contrast".equals(overlayTitle)){
+            lcdText(g,"Contrast",40,136,337,22,false);
+            lcdText(g,"LIGHT    ◀   ▶    DARK",54,175,323,15,false);
+            for(int i=0;i<=8;i++){
+                int x=56+i*36;stroke(g,INK,1);g.drawRect(x,193,26,19);
+                if(i==model.cwContrast())fill(g,INK,x+3,196,21,14,1);
+            }
+            lcdText(g,"OK / BACK",42,241,332,14,false);return;
+        }
         if(physicalCW()){drawCwMenu(g,overlayTitle,overlayItems,overlaySelection,overlayChildren);return;}
         lcdText(g,overlayTitle,38,126,337,16,false);
         int visible=Math.min(6,overlayItems.length),start=0;

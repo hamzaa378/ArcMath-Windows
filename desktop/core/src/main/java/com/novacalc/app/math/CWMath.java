@@ -19,10 +19,11 @@ public final class CWMath {
     public static double normalCdf(double lo,double hi,double mean,double sd) {
         if(Double.isNaN(lo)||Double.isNaN(hi)||hi<lo) throw new IllegalArgumentException("Upper limit must be >= lower limit");
         validateNormal(mean,mean,sd);
-        double a=lo==Double.NEGATIVE_INFINITY?0:ProbabilityMath.p((lo-mean)/sd);
-        double b=hi==Double.POSITIVE_INFINITY?1:ProbabilityMath.p((hi-mean)/sd);
-        if(!Double.isFinite(a)||!Double.isFinite(b))throw new IllegalArgumentException("Invalid bounds");
-        return Math.max(0,Math.min(1,b-a));
+        double a=(lo-mean)/sd,b=(hi-mean)/sd;
+        if(a==b)return 0;
+        if(a>=0)return Math.max(0,ProbabilityMath.upperTail(a)-ProbabilityMath.upperTail(b));
+        if(b<=0)return Math.max(0,ProbabilityMath.upperTail(-b)-ProbabilityMath.upperTail(-a));
+        return ProbabilityMath.q(b)-ProbabilityMath.q(a);
     }
     private static void validateNormal(double x,double mean,double sd){
         if(!Double.isFinite(x)||!Double.isFinite(mean)||!Double.isFinite(sd)||sd<=0)
@@ -34,12 +35,13 @@ public final class CWMath {
         if(!Double.isFinite(area)||area<0||area>1)throw new IllegalArgumentException("Area must be from 0 to 1");
         if(area==0)return Double.NEGATIVE_INFINITY;
         if(area==1)return Double.POSITIVE_INFINITY;
-        double lo=-10, hi=10;
-        for(int i=0;i<70;i++){
-            double mid=(lo+hi)*0.5;
-            if(ProbabilityMath.p(mid)<area)lo=mid;else hi=mid;
+        if(area==.5)return mean;
+        double lo=0,hi=39,target=Math.min(area,1-area);
+        for(int i=0;i<75;i++){
+            double mid=(lo+hi)*.5;
+            if(ProbabilityMath.upperTail(mid)>target)lo=mid;else hi=mid;
         }
-        return mean+sd*((lo+hi)/2);
+        return mean+sd*Math.copySign((lo+hi)*.5,area-.5);
     }
     /** Solve A:B=X:D or A:B=C:X. */
     public static double ratio(double a,double b,double other,boolean unknownNumerator){

@@ -152,7 +152,46 @@ public final class StatisticsTable {
         return new Summary(d.n,sx,sx2,sx3,sx4,mx,varX,min,max,
                 sy,sy2,sxy,sx2y,my,varY,minY,maxY,rr,q1,med,q3);
     }
-    public double[] regression(String type){
+    private record RegressionFit(double[] coefficients, QuadraticFit quadratic) {}
+    /** Keep the well-conditioned fit for predictions; expanded coefficients are for display. */
+    private record QuadraticFit(double center,double scale,double offset,double a,double b,double c){
+        double value(double x){
+            double u=(x-center)/scale;
+            return offset+Math.fma(Math.fma(c,u,b),u,a);
+        }
+        double[] coefficients(){
+            double u=-center/scale;
+            return new double[]{offset+Math.fma(Math.fma(c,u,b),u,a),Math.fma(2*c,u,b)/scale,(c/scale)/scale};
+        }
+        double[] roots(double y){
+            double constant=a+(offset-y);
+            double shape=Math.max(Math.abs(b),Math.abs(c));
+            double rounding=16*Math.ulp(Math.max(shape,Math.max(Math.abs(a),Math.abs(offset))));
+            if(Math.abs(c)<=rounding){
+                if(Math.abs(b)<=rounding)throw new IllegalArgumentException("Cannot invert constant fit");
+                return new double[]{toX(-constant/b)};
+            }
+            double magnitude=Math.max(Math.abs(constant),shape);
+            double qa=c/magnitude,qb=b/magnitude,qc=constant/magnitude;
+            double square=qb*qb,cross=4*qa*qc;
+            double delta=Math.fma(qb,qb,-cross);
+            // An exactly repeated root may round to a small signed residual.
+            double uncertainty=32*Math.ulp(Math.max(square,Math.abs(cross)));
+            if(delta < -uncertainty)throw new IllegalArgumentException("No real estimated x for this y");
+            if(Math.abs(delta)<=uncertainty)return new double[]{toX(-qb/(2*qa))};
+            double q=-0.5*(qb+Math.copySign(Math.sqrt(delta),qb));
+            double x1=toX(q/qa), x2=toX(qc/q);
+            if(x1==x2)return new double[]{x1};
+            return new double[]{Math.min(x1,x2),Math.max(x1,x2)};
+        }
+        private double toX(double u){
+            double x=Math.fma(u,scale,center);
+            if(!Double.isFinite(x))throw new IllegalArgumentException("Regression estimate undefined");
+            return x;
+        }
+    }
+    public double[] regression(String type){return regressionFit(type).coefficients();}
+    private RegressionFit regressionFit(String type){
         if(!paired)throw new IllegalArgumentException("2-variable STAT required");
         Data d=data();int k=type.equals("QUADRATIC")?3:2;
         if(d.length<k)throw new IllegalArgumentException("Insufficient independent data rows");
@@ -170,30 +209,48 @@ public final class StatisticsTable {
             }
             xx[i]=x;yy[i]=y;
         }
-        double[][] a=new double[k][k];double[] b=new double[k];
+        double cx=0,cy=0;
+        for(int i=0;i<d.length;i++){cx+=d.w[i]*xx[i];cy+=d.w[i]*yy[i];}
+        cx/=d.n;cy/=d.n;
+        double scale=0;
+        for(int i=0;i<d.length;i++)if(d.w[i]>0)scale=Math.max(scale,Math.abs(xx[i]-cx));
+        if(!(scale>0)||!Double.isFinite(scale))throw new IllegalArgumentException("Regression coefficients are not unique");
+        double sxx=0,syy=0,sxy=0;
         for(int i=0;i<d.length;i++){
-            double[] p=k==3?new double[]{1,xx[i],xx[i]*xx[i]}:new double[]{1,xx[i]};
-            for(int r=0;r<k;r++){b[r]+=d.w[i]*p[r]*yy[i];for(int c=0;c<k;c++)a[r][c]+=d.w[i]*p[r]*p[c];}
+            if(d.w[i]==0)continue;
+            double u=(xx[i]-cx)/scale,v=yy[i]-cy;
+            sxx+=d.w[i]*u*u;syy+=d.w[i]*v*v;sxy+=d.w[i]*u*v;
         }
-        EquationMath.Solution sol=EquationMath.solve(a,b);
-        if(sol.type!=EquationMath.Solution.Type.UNIQUE)throw new IllegalArgumentException("Regression coefficients are not unique");
-        double[] coef=sol.values;
-        if(type.equals("EXP")||type.equals("ABX")||type.equals("POWER"))coef[0]=Math.exp(coef[0]);
-        if(type.equals("ABX"))coef[1]=Math.exp(coef[1]);
-        if(k==3)return coef;
-        double mx=0,my=0;for(int i=0;i<d.length;i++){mx+=d.w[i]*xx[i];my+=d.w[i]*yy[i];}mx/=d.n;my/=d.n;
-        double sxx=0,syy=0,sxy=0;for(int i=0;i<d.length;i++){
-            double dx=xx[i]-mx,dy=yy[i]-my;sxx+=d.w[i]*dx*dx;syy+=d.w[i]*dy*dy;sxy+=d.w[i]*dx*dy;
+        if(k==3){
+            double[][] a=new double[3][3];double[] b=new double[3];
+            for(int i=0;i<d.length;i++){
+                if(d.w[i]==0)continue;
+                double u=(xx[i]-cx)/scale;double[] row={1,u,u*u};
+                for(int j=0;j<3;j++){
+                    b[j]+=d.w[i]*row[j]*(yy[i]-cy);
+                    for(int l=0;l<3;l++)a[j][l]+=d.w[i]*row[j]*row[l];
+                }
+            }
+            EquationMath.Solution solved=EquationMath.solve(a,b);
+            if(solved.type!=EquationMath.Solution.Type.UNIQUE)throw new IllegalArgumentException("Regression coefficients are not unique");
+            double[] z=solved.values;
+            QuadraticFit fit=new QuadraticFit(cx,scale,cy,z[0],z[1],z[2]);
+            return new RegressionFit(fit.coefficients(),fit);
         }
-        double r=sxx>0&&syy>0?sxy/Math.sqrt(sxx*syy):Double.NaN;
-        return new double[]{coef[0],coef[1],r};
+        double slope=(sxy/sxx)/scale,intercept=Math.fma(-slope,cx,cy);
+        if(type.equals("EXP")||type.equals("ABX")||type.equals("POWER"))intercept=Math.exp(intercept);
+        if(type.equals("ABX"))slope=Math.exp(slope);
+        double r=syy>0?(sxy/Math.sqrt(sxx))/Math.sqrt(syy):Double.NaN;
+        if(!Double.isNaN(r))r=Math.max(-1,Math.min(1,r));
+        return new RegressionFit(new double[]{intercept,slope,r},null);
     }
     /** Predicted y for the selected Casio regression family. */
     public double estimateY(String type,double x){
-        double[] p=regression(type);double a=p[0],b=p[1];
+        RegressionFit fit=regressionFit(type);
+        double[] p=fit.coefficients();double a=p[0],b=p[1];
         double y;
         switch(type){
-            case "QUADRATIC":y=a+b*x+p[2]*x*x;break;
+            case "QUADRATIC":y=fit.quadratic().value(x);break;
             case "LOG":if(x<=0)throw new IllegalArgumentException("x must be positive");y=a+b*Math.log(x);break;
             case "EXP":y=a*Math.exp(b*x);break;
             case "ABX":y=a*Math.pow(b,x);break;
@@ -206,20 +263,11 @@ public final class StatisticsTable {
     }
     /** Estimated x values: quadratic regression may have two distinct real roots. */
     public double[] estimateX(String type,double y){
-        double[] p=regression(type);double a=p[0],b=p[1];
+        RegressionFit fit=regressionFit(type);
+        double[] p=fit.coefficients();double a=p[0],b=p[1];
         double x;
         switch(type){
-            case "QUADRATIC":{
-                double c=p[2];
-                if(Math.abs(c)<1e-14){if(b==0)throw new IllegalArgumentException("Cannot invert constant fit");return new double[]{(y-a)/b};}
-                double delta=b*b-4*c*(a-y);
-                if(delta<0)throw new IllegalArgumentException("No real estimated x for this y");
-                double sqrt=Math.sqrt(delta);
-                double root1=(-b-sqrt)/(2*c),root2=(-b+sqrt)/(2*c);
-                if(!Double.isFinite(root1)||!Double.isFinite(root2))throw new IllegalArgumentException("Regression estimate undefined");
-                if(root1>root2){double t=root1;root1=root2;root2=t;}
-                return delta==0?new double[]{root1}:new double[]{root1,root2};
-            }
+            case "QUADRATIC":return fit.quadratic().roots(y);
             case "LOG":if(b==0)throw new IllegalArgumentException("Cannot invert constant fit");x=Math.exp((y-a)/b);break;
             case "EXP":if(b==0||y/a<=0)throw new IllegalArgumentException("No real regression estimate");x=Math.log(y/a)/b;break;
             case "ABX":if(b<=0||b==1||y/a<=0)throw new IllegalArgumentException("No real regression estimate");x=Math.log(y/a)/Math.log(b);break;

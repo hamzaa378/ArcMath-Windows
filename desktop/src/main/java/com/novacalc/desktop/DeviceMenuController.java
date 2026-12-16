@@ -82,6 +82,13 @@ public final class DeviceMenuController {
             return;
         }
         if(current==null)return;
+        if("CW • Contrast".equals(current.title)){
+            if("LEFT".equals(key))model.setCwContrast(model.cwContrast()-1);
+            else if("RIGHT".equals(key))model.setCwContrast(model.cwContrast()+1);
+            else if("OK".equals(key)||"EXE".equals(key)||"=".equals(key)||"BACK".equals(key))back();
+            else if("AC".equals(key)||"HOME".equals(key))close();
+            return;
+        }
         if("AC".equals(key)||"HOME".equals(key)){close();return;}
         if("BACK".equals(key)){back();return;}
         if("DOWN".equals(key) && !model.cwLayout() &&
@@ -174,6 +181,26 @@ public final class DeviceMenuController {
         String[] choices=new String[10];for(int j=0;j<10;j++)choices[j]=Integer.toString(j);
         push("ES • "+mode,i->{model.setFormat(mode,mode==DisplayFormat.Mode.SCI?(i==0?10:i):i);close();},choices);
     }
+    /** Active radio value, independently of the highlight/cursor; -2 means no radios. */
+    static int activeCwRadio(DesktopModel model,String title){
+        var format=model.format();
+        return switch(title){
+            case "CW • Input/Output" -> model.inputOutputChoice();
+            case "CW • Angle Unit" -> model.angle().ordinal();
+            case "CW • Engineer Symbol" -> model.engineeringSymbols()?0:1;
+            case "CW • Fraction Result" -> model.mixedFractions()?0:1;
+            case "CW • Complex Result" -> model.complexPolar()?1:0;
+            case "CW • Decimal Mark" -> format.decimalComma()?1:0;
+            case "CW • Digit Separator" -> format.digitSeparator()?0:1;
+            case "CW • Fix" -> format.mode()==DisplayFormat.Mode.FIX?format.digits():-1;
+            case "CW • Sci" -> format.mode()==DisplayFormat.Mode.SCI?format.digits()-1:-1;
+            case "CW • Norm" -> format.mode()==DisplayFormat.Mode.NORM1?0:format.mode()==DisplayFormat.Mode.NORM2?1:-1;
+            case "CW • Auto Power Off" -> model.autoPowerOffMinutes()==60?1:0;
+            case "CW • MultiLine Font" -> model.smallLineFont()?1:0;
+            case "CW • QR Code" -> model.cwQrVersion()==11?1:0;
+            default -> -2;
+        };
+    }
     private void cwCalculation(){
         push("CW • Calc Settings",PhysicalMenus.CW_CALC,i->{
             switch(i){
@@ -203,7 +230,7 @@ public final class DeviceMenuController {
     private void cwSystem(){
         push("CW • System Settings",PhysicalMenus.CW_SYSTEM,i->{
             switch(i){
-                case 0:notice="Contrast is controlled by the desktop screen";break;
+                case 0:push("CW • Contrast",j->back(),"◀  Lighter       Darker  ▶");break;
                 case 1:push("CW • Auto Power Off",j->{model.setAutoPowerOffMinutes(j==0?10:60);back();},"10 Min.","60 Min.");break;
                 case 2:push("CW • MultiLine Font",j->{model.setSmallLineFont(j==1);back();},"Normal Font","Small Font");break;
                 case 3:push("CW • QR Code",j->{model.setCwQrVersion(j==0?3:11);back();},"Version 3","Version 11");break;
@@ -266,16 +293,23 @@ public final class DeviceMenuController {
     public void variables(){
         final String[] vars=model.cwLayout()?new String[]{"A","B","C","D","E","F","x","y","z"}:
                 new String[]{"A","B","C","D","E","F","X","Y","M"};
+        String[] labels=vars.clone();
+        if(model.cwLayout())for(int i=0;i<labels.length;i++)labels[i]+="= "+new DisplayFormat().complex(model.variable(vars[i]));
         start("VARIABLE",i->{
             String variable=vars[i];
             if(model.cwLayout()){
+                boolean calculated=model.validResultForFormat();
+                String[] options=calculated?new String[]{"Store","Recall","Edit"}:new String[]{"Recall","Edit"};
                 push("VARIABLE • "+variable,j->{
-                    if(j==0)action.accept("INSERT:"+variable.toLowerCase(Locale.ROOT));
-                    else notice=variable+" = "+model.format().complex(model.variable(variable));
-                    if(j==0)close();
-                },"Recall","View");
+                    switch(options[j]){
+                        case "Store": model.storeVariable(variable,model.visibleScalar());break;
+                        case "Recall": action.accept("INSERT:"+variable.toLowerCase(Locale.ROOT));break;
+                        default: action.accept("EDIT_VAR:"+variable);
+                    }
+                    close();
+                },options);
             }else{action.accept("INSERT:"+variable.toLowerCase(Locale.ROOT));close();}
-        },vars);
+        },labels);
     }
     /** Physical RCL and SHIFT+RCL (STO), using Android's nine memory labels. */
     public void memory(boolean store){

@@ -37,5 +37,5 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: ArcMathStudio-${{ runner.os }}
-          path: desktop/dist/ArcMathStudio-Desktop-v4.26.19.jar
+          path: desktop/dist/ArcMathStudio-Desktop-v4.26.20.jar
           if-no-files-found: error

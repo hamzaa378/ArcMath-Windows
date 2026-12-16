@@ -170,7 +170,8 @@ public final class DisplayAndArtworkAudit {
                 demand(panel.lcdText().replaceAll("[^0-9]","").equals("123456789012"),"missing digit: "+panel.lcdText());
                 size(app,540,590);paintNamed(app,shots,cp+"-12-digits");
                 business(panel,"AC","9","9","9","9","9","9","9","9","9","9","9","9","+","1","=");
-                equalsText("E",panel.lcdText());
+                equalsText(cp==CalculatorProfile.DJ_120D?"1.":"E",panel.lcdText());
+                demand(panel.calculator().error(),"overflow must keep the E indicator");
             });
         }
         test("DJ selects FIX2 and 5/4 on the face",()->{

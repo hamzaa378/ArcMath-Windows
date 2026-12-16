@@ -10,6 +10,8 @@ import javax.swing.*;
 final class StudioShell extends JPanel {
     static final CalculatorProfile[] PROFILES={CalculatorProfile.CW,CalculatorProfile.ES,
         CalculatorProfile.DJ_120D,CalculatorProfile.MJ_12D,CalculatorProfile.ENHANCED};
+    private static final String[] COMPACT={"CW","ES","DJ","MJ","Adv."};
+    static final int[] PROFILE_DIGITS={2,1,4,5,3};
     static final String[] NAMES={"Scientific Menu","Scientific Classic","Business Review","Business Compact","Advanced"};
     private static final String[][] NOTES={
         {"Textbook notation", "and menu-driven", "functions."},
@@ -39,7 +41,7 @@ final class StudioShell extends JPanel {
         ButtonGroup group=new ButtonGroup();
         for(int i=0;i<tabs.length;i++){
             final int index=i;
-            JToggleButton b=new JToggleButton("0"+(i+1)+"   "+NAMES[i]);
+            JToggleButton b=new JToggleButton("0"+PROFILE_DIGITS[i]+"   "+NAMES[i]);
             b.setUI(new javax.swing.plaf.basic.BasicToggleButtonUI(){
                 @Override public void paint(Graphics raw,JComponent component){
                     var tab=(JToggleButton)component;Graphics2D g=(Graphics2D)raw.create();StudioTheme.antialias(g);
@@ -59,7 +61,8 @@ final class StudioShell extends JPanel {
                 }
             });
             b.setContentAreaFilled(false);b.setBorderPainted(false);b.setFocusPainted(false);b.setOpaque(false);b.setRolloverEnabled(true);
-            b.setName("arcmath.profile."+PROFILES[i].name());b.setToolTipText(NAMES[i]);
+            b.setName("arcmath.profile."+PROFILES[i].name());b.setToolTipText(NAMES[i]+" (Ctrl+"+PROFILE_DIGITS[i]+")");
+            b.getAccessibleContext().setAccessibleName(NAMES[i]);
             b.setFont(new Font(Font.SANS_SERIF,Font.BOLD,12));b.setMargin(new Insets(4,4,4,4));
             b.addActionListener(e->choose.accept(PROFILES[index]));
             tabs[i]=b;group.add(b);tabRow.add(b);
@@ -88,7 +91,17 @@ final class StudioShell extends JPanel {
         add(strip,BorderLayout.NORTH);add(stage,BorderLayout.CENTER);
         adapt();
     }
-    @Override public void doLayout(){adapt();super.doLayout();}
+    @Override public void doLayout(){
+        adapt();super.doLayout();strip.doLayout();
+        int slot=Math.max(1,(strip.getWidth()-strip.getInsets().left-strip.getInsets().right-131)/tabs.length);
+        for(int i=0;i<tabs.length;i++){
+            String numbered="0"+PROFILE_DIGITS[i]+"   "+NAMES[i], caption=COMPACT[i];
+            var metrics=tabs[i].getFontMetrics(tabs[i].getFont());
+            if(metrics.stringWidth(numbered)+12<=slot)caption=numbered;
+            else if(metrics.stringWidth(NAMES[i])+12<=slot)caption=NAMES[i];
+            if(!tabs[i].getText().equals(caption))tabs[i].setText(caption);
+        }
+    }
     void setImmersive(boolean value){immersive=value;adapt();revalidate();}
     void toggleHistory(){historyEnabled=!historyEnabled;adapt();}
     boolean canDockHistory(){return getWidth()==0||getWidth()>=(expanded?1260:930);}
@@ -105,10 +118,6 @@ final class StudioShell extends JPanel {
         int w=getWidth()>0?getWidth():1150;
         strip.setVisible(!immersive);intro.setVisible(!immersive&&!expanded&&w>=1150);
         history.setVisible(!immersive&&historyEnabled&&canDockHistory());
-        for(int i=0;i<tabs.length;i++){
-            String caption=w>=800?"0"+(i+1)+"   "+NAMES[i]:w>=580?NAMES[i]:new String[]{"Menu","Classic","Review","Compact","Advanced"}[i];
-            if(!tabs[i].getText().equals(caption))tabs[i].setText(caption);
-        }
         int vertical=immersive?0:10,horizontal=immersive?0:14;
         Insets existing=stage.getInsets();
         if(existing.top!=vertical||existing.left!=horizontal)

@@ -1,6 +1,6 @@
-# ArcMath Studio — Desktop Matrix and Vector Edition
+# ArcMath Studio: Desktop v4.26.20
 
-ArcMath Studio is a Java Swing desktop calculator with four hardware-inspired profiles and a separate Advanced workspace. This repository contains the complete Windows and Linux desktop source for v4.26.19, including the latest Matrix and Vector improvements and the earlier Table, Statistics, keypad and display fixes. It does not include the mobile app or require a mobile SDK.
+ArcMath Studio is a Java Swing calculator for Windows and Linux, with five profiles and one complete desktop source tree. v4.26.20 keeps the responsive desktop improvements and corrects quadratic Statistics estimates, CW settings feedback and reset behavior, and MJ-12D idle shutoff. See the [v4.26.20 release notes](docs/RELEASE_4.26.20.md), the earlier [responsive update](docs/RESPONSIVE_DESKTOP_UPDATE.md), and the [Equivalence Fix report](docs/EQUIVALENCE_FIX_RELEASE.md). The Swing build does not require a mobile SDK.
 
 ![ArcMath Studio desktop preview](docs/desktop-preview.png)
 
@@ -93,7 +93,7 @@ The desktop core contains platform-independent Java classes that were historical
 
 ## Repository and release files
 
-Commit the contents of the extracted folder, including `.github`, `.gitignore`, and `.gitattributes`. Generated JARs, installers, local calculator data and raw diagnostic logs do not belong in the source repository. GitHub Actions is configured to build and test with JDK 17 on Linux and Windows; that hosted workflow has not yet run. To verify an untouched extraction of the original ZIP, run `python scripts/verify_release_inventory.py` before editing or checking out via Git.
+Commit the contents of the extracted folder, including `.github`, `.gitignore`, and `.gitattributes`. Generated JARs, installers, local calculator data and raw diagnostic logs do not belong in the source repository. GitHub Actions is configured to build and test with JDK 17 on Linux and Windows; that hosted workflow has not yet run. To verify an untouched extraction of the release ZIP, run `python scripts/verify_release_inventory.py` before editing or checking out via Git.
 
 ## License and trademarks
 

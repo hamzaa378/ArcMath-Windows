@@ -145,7 +145,7 @@ public final class PhysicalLcdParityAudit {
             equalsText("1",hw(a).view().grid.values[0][1]);equalsText("0.5",hw(a).view().grid.values[0][2]);
         });
         test("ES TABLE opens blank, displays three rows and fixed vertical rails, is read-only",()->{
-            var a=es(6);line(a,0,"f(x): ▏");
+            var a=es(6);line(a,0,"f(X)=▏");
             cap(a,"ALPHA",")","x²","+","1","÷","2","=");
             sequence(a,"=","-1","1",".5");
             demand(hw(a).view().grid.values.length==3,"ES viewport must show three rows");
@@ -153,7 +153,7 @@ public final class PhysicalLcdParityAudit {
             click(a.physicalFace(),190,171);demand(hw(a).view().grid.selectedColumn==1,"read-only table tap did not select");
             cap(a,"7","=");equalsText("0.75",hw(a).view().grid.values[1][1]);
             paintNamed(a,shots,"ES-table-three-rows");
-            cap(a,"AC");line(a,0,"f(x): x^2+1/2▏");
+            cap(a,"AC");line(a,0,"f(X)=x^2+1/2▏");
         });
         test("ES STAT two-column type and command menus map actual LCD tap positions",()->{
             var a=es(2);click(a.physicalFace(),272,132);

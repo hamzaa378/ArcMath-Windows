@@ -31,6 +31,10 @@ final class CatalogFormWorkflow {
 
     CatalogFormWorkflow(DesktopModel model,String action,StatisticsTable stats,String regression){
         this.model=model;this.action=action;this.stats=stats;this.regression=regression==null?"LINEAR":regression;
+        if(action.startsWith("EDIT_VAR:")){
+            title="Edit "+action.substring(9);labels=new String[]{action.substring(9)+" ="};
+            fields=new String[]{""};return;
+        }
         switch(action){
             case "DEFINE_F":case "DEFINE_G":
                 insideFunction=true;
@@ -184,6 +188,11 @@ final class CatalogFormWorkflow {
         coefficientResult=true;stage=Stage.RESULT;
     }
     private void finish(){
+        if(action.startsWith("EDIT_VAR:")){
+            Complex result=Expression.eval(fields[0],model.angle(),model.variables(),model.activeFunctionDefinitions());
+            model.storeVariable(action.substring(9),model.physicalNumericValue(result));
+            stage=Stage.CLOSED;return;
+        }
         switch(action){
             case "DEFINE_F":case "DEFINE_G":
                 model.defineFunction(action.equals("DEFINE_F"),fields[0]);

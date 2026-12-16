@@ -106,13 +106,47 @@ public final class SwingLauncher {
     private SwingLauncher(DesktopModel initial,boolean persist){this(initial,persist,false);}
     static SwingLauncher offscreen(DesktopModel initial){return new SwingLauncher(initial,false,true);}
     javax.swing.JRootPane studioRoot(){return rootPane;}
-    private Dimension screenSize(){return window==null?new Dimension(1600,1000):Toolkit.getDefaultToolkit().getScreenSize();}
+    private java.awt.Rectangle workArea(){
+        if(window==null)return new java.awt.Rectangle(0,0,1600,1000);
+        var gc=window.getGraphicsConfiguration();
+        var b=gc.getBounds();var i=Toolkit.getDefaultToolkit().getScreenInsets(gc);
+        return new java.awt.Rectangle(b.x+i.left,b.y+i.top,Math.max(1,b.width-i.left-i.right),
+            Math.max(1,b.height-i.top-i.bottom));
+    }
+    private Dimension screenSize(){return workArea().getSize();}
+    static Dimension fitWindow(Dimension requested,Dimension work){
+        return new Dimension(Math.max(1,Math.min(requested.width,work.width)),
+            Math.max(1,Math.min(requested.height,work.height)));
+    }
+    private Dimension preferredMinimum=new Dimension(440,400);
+    private void refitOnMonitor(){
+        if(window==null)return;
+        window.setMinimumSize(fitWindow(preferredMinimum,screenSize()));
+        if((window.getExtendedState()&JFrame.MAXIMIZED_BOTH)==0){
+            Dimension fitted=fitWindow(window.getSize(),screenSize());
+            if(!fitted.equals(window.getSize()))window.setSize(fitted);
+        }
+    }
     private int hostWidth(){return window==null?rootPane.getWidth():window.getWidth();}
     private int hostHeight(){return window==null?rootPane.getHeight():window.getHeight();}
     private void sizeHost(int width,int height){
-        if(window==null)rootPane.setSize(width,height);else window.setSize(width,height);
+        if(window==null)rootPane.setSize(width,height);else window.setSize(fitWindow(new Dimension(width,height),screenSize()));
     }
-    private void minimumHost(Dimension size){if(window!=null)window.setMinimumSize(size);}
+    private final javax.swing.Timer idlePower=new javax.swing.Timer(600000,e->expireIdle());
+    private void refreshIdleTimer(){
+        if(window==null)return; // deterministic offscreen probes call expireIdle directly
+        idlePower.setRepeats(false);
+        if(commercialProfile!=null||!model.isPowered()){idlePower.stop();return;}
+        idlePower.setInitialDelay((model.cwLayout()?model.autoPowerOffMinutes():10)*60_000);
+        idlePower.restart();
+    }
+    void expireIdle(){
+        if(commercialProfile!=null||!model.isPowered())return;
+        model.press("OFF");model.endEngineeringConversion();
+        catalogForm=null;hardwareSession=null;scalarWorkflow=null;deviceMenus.close();closeOverlay();
+        face.clearHardwareView();refresh();
+    }
+    private void minimumHost(Dimension size){preferredMinimum=size;if(window!=null)window.setMinimumSize(fitWindow(size,screenSize()));}
     private SwingLauncher(DesktopModel initial,boolean persist,boolean offscreen){
         persistenceEnabled=persist;
         model=initial;modeService=new DesktopModeService(model);
@@ -124,15 +158,17 @@ public final class SwingLauncher {
         window.addWindowListener(new WindowAdapter(){
             @Override public void windowClosing(WindowEvent e){saveUserState();}
             @Override public void windowClosed(WindowEvent e){
+                idlePower.stop();
                 if(keyboardDispatcher!=null)KeyboardFocusManager.getCurrentKeyboardFocusManager().removeKeyEventDispatcher(keyboardDispatcher);
             }
         });
         window.setLocationByPlatform(true);
+        window.addPropertyChangeListener("graphicsConfiguration",e->SwingUtilities.invokeLater(this::refitOnMonitor));
         }
-        minimumHost(new Dimension(520,590));
+        minimumHost(new Dimension(440,400));
         Dimension screen=screenSize();
-        int height=Math.min(940,Math.max(590,screen.height-55));
-        int width=Math.min(1080,Math.max(520,screen.width-50));
+        int height=Math.min(940,Math.max(1,screen.height-25));
+        int width=Math.min(1080,Math.max(1,screen.width-25));
         regularWidth=width;sizeHost(width,height);
         face=new PhysicalFacePanel(model,this::handleKey);
         face.setStudioSkin(true);
@@ -295,8 +331,8 @@ public final class SwingLauncher {
         if(commercialFace!=null)menu.add(item("Business options…",commercialFace::showOptions));
         else{
             menu.add(item("Calculator settings",()->handleKey("SETTINGS")));
-            menu.add(item("Larger LCD text",()->{face.setTypeScale(face.typeScale()+.1f);refresh();}));
-            menu.add(item("Smaller LCD text",()->{face.setTypeScale(face.typeScale()-.1f);refresh();}));
+            menu.add(item("Larger LCD text",()->{face.setTypeScale(face.typeScale()+.1f);if(!model.enhanced())model.setDesktopLcdScale(face.typeScale());refresh();}));
+            menu.add(item("Smaller LCD text",()->{face.setTypeScale(face.typeScale()-.1f);if(!model.enhanced())model.setDesktopLcdScale(face.typeScale());refresh();}));
         }
         menu.add(item("Immersive view (F11)",()->setApkView(true)));
         menu.show(at,0,at.getHeight());
@@ -325,8 +361,8 @@ public final class SwingLauncher {
         JMenu display=new JMenu("Display");
         display.add(item("Android-style immersive view (F11)",()->setApkView(!apkView)));
         display.add(item("Full result (Ctrl+L)",this::fullResultInspector));
-        display.add(item("Larger LCD text",()->{face.setTypeScale(face.typeScale()+.1f);refresh();}));
-        display.add(item("Smaller LCD text",()->{face.setTypeScale(face.typeScale()-.1f);refresh();}));
+        display.add(item("Larger LCD text",()->{face.setTypeScale(face.typeScale()+.1f);if(!model.enhanced())model.setDesktopLcdScale(face.typeScale());refresh();}));
+        display.add(item("Smaller LCD text",()->{face.setTypeScale(face.typeScale()-.1f);if(!model.enhanced())model.setDesktopLcdScale(face.typeScale());refresh();}));
         for(Expression.Angle a:Expression.Angle.values())display.add(item("Angle: "+a,()->{model.setAngle(a);refresh();}));
         for(DisplayFormat.Mode f:DisplayFormat.Mode.values()){
             display.add(item("Format: "+f,()->setFormat(f)));
@@ -359,7 +395,7 @@ public final class SwingLauncher {
              "Spreadsheet formula Grab: CATALOG > Spreadsheet > Grab or Ctrl+G\n"+
              "Ctrl+1/2/3: ES/CW/Enhanced   Ctrl+M: app menu   Ctrl+E: Enhanced tools\n"+
              "All modes use the physical calculator keypad and its LCD.\n"+
-             "Enhanced graph: ▲▼ selects input; EXE advances; TOOLS shows graph actions.","ArcMath Studio v4.26.19",JOptionPane.INFORMATION_MESSAGE)));
+             "Enhanced graph: ▲▼ selects input; EXE advances; TOOLS shows graph actions.","ArcMath Studio v4.26.20",JOptionPane.INFORMATION_MESSAGE)));
         help.add(item("Parity / verification status",()->JOptionPane.showMessageDialog(window,
              "v4.21: Original Android v4.18.3 AST math classes, and model-derived physical key geometry.\n"+
              "The hardware-inspired face, app chooser, keyboard and in-LCD mode navigation are usable.\n"+
@@ -394,7 +430,7 @@ public final class SwingLauncher {
         }
         if(commercialFace!=null){content.remove(commercialFace);commercialFace=null;}
         commercialProfile=null;content.add(face,BorderLayout.CENTER);
-        content.revalidate();content.repaint();workspace=null;hardwareSession=null;scalarWorkflow=null;graphWorkflow=null;advancedWorkflow=null;face.clearHardwareView();closeOverlay();deviceMenus.close();model.switchCalculatorProfile(choice);face.clearGraphOrCirclePreview();face.refreshProfile();applyEnhancedDisplay();refresh();
+        content.revalidate();content.repaint();workspace=null;hardwareSession=null;scalarWorkflow=null;graphWorkflow=null;advancedWorkflow=null;face.clearHardwareView();closeOverlay();deviceMenus.close();if(!model.enhanced())model.setDesktopLcdScale(face.typeScale());model.switchCalculatorProfile(choice);face.clearGraphOrCirclePreview();face.refreshProfile();applyEnhancedDisplay();refresh();
         if(choice==CalculatorProfile.ENHANCED){
             if(advancedGraphSession==null)advancedGraphSession=new AdvancedStudioGraphSession(model,
                 DesktopStateStore.defaultPath().resolveSibling("advanced-graph-slots.properties"));
@@ -472,9 +508,25 @@ public final class SwingLauncher {
         footer.setForeground(new Color(211,220,225));
         footer.setFont(new Font(Font.SANS_SERIF,Font.PLAIN,14));
         container.add(footer,BorderLayout.SOUTH);
-        java.awt.GridBagConstraints gbc=new java.awt.GridBagConstraints();
-        gbc.fill=java.awt.GridBagConstraints.NONE;
-        scrim.add(container,gbc);
+        JScrollPane chooserScroll=new JScrollPane(container,javax.swing.ScrollPaneConstants.VERTICAL_SCROLLBAR_AS_NEEDED,
+            javax.swing.ScrollPaneConstants.HORIZONTAL_SCROLLBAR_NEVER);
+        chooserScroll.setName("arcmath.profile.scroll");chooserScroll.setBorder(null);
+        chooserScroll.setOpaque(false);chooserScroll.getViewport().setOpaque(false);
+        chooserScroll.getVerticalScrollBar().setUnitIncrement(24);
+        scrim.setLayout(new java.awt.LayoutManager(){
+            public void addLayoutComponent(String name,java.awt.Component c){}
+            public void removeLayoutComponent(java.awt.Component c){}
+            public Dimension preferredLayoutSize(java.awt.Container p){return new Dimension(396,618);}
+            public Dimension minimumLayoutSize(java.awt.Container p){return new Dimension(1,1);}
+            public void layoutContainer(java.awt.Container p){
+                int targetHeight=p.getHeight()<600?450:618;
+                Dimension need=new Dimension(376,targetHeight);
+                if(!need.equals(container.getPreferredSize()))container.setPreferredSize(need);
+                int w=Math.max(1,Math.min(396,p.getWidth()-12)),h=Math.max(1,Math.min(targetHeight,p.getHeight()-12));
+                chooserScroll.setBounds((p.getWidth()-w)/2,(p.getHeight()-h)/2,w,h);
+            }
+        });
+        scrim.add(chooserScroll);
         profileOverlay=scrim;
         rootPane.setGlassPane(scrim);
         scrim.setVisible(true);focusProfileCard(0);
@@ -484,6 +536,8 @@ public final class SwingLauncher {
         for(int i=0;i<profileCards.length;i++)profileCards[i].setBorder(i==index?
             BorderFactory.createLineBorder(new Color(235,194,94),3):BorderFactory.createEmptyBorder(8,10,8,10));
         profileCards[index].requestFocusInWindow();
+        var card=profileCards[index];
+        SwingUtilities.invokeLater(()->card.scrollRectToVisible(new java.awt.Rectangle(0,0,card.getWidth(),card.getHeight())));
     }
     private static final String[] STUDIO_TITLES={
         "GRAPH","GALLERY","FUNCTIONS","SYMBOLIC","ANALYZE","3D SURFACE",
@@ -517,7 +571,12 @@ public final class SwingLauncher {
             card.addActionListener(e->{studioOverlay.setVisible(false);studioOverlay=null;advancedStudioAction(tile);});
             tiles.add(card);
         }
-        screen.add(tiles,BorderLayout.CENTER);
+        tiles.setPreferredSize(new Dimension(350,9*53));
+        JScrollPane tileScroll=new JScrollPane(tiles,javax.swing.ScrollPaneConstants.VERTICAL_SCROLLBAR_AS_NEEDED,
+            javax.swing.ScrollPaneConstants.HORIZONTAL_SCROLLBAR_NEVER);
+        tileScroll.setBorder(null);tileScroll.setOpaque(false);tileScroll.getViewport().setOpaque(false);
+        tileScroll.getVerticalScrollBar().setUnitIncrement(23);
+        screen.add(tileScroll,BorderLayout.CENTER);
         JButton back=new JButton("BACK  •  Select calculator profile");
         back.addActionListener(e->{studioOverlay.setVisible(false);studioOverlay=null;profileChooser();});
         screen.add(back,BorderLayout.SOUTH);
@@ -781,7 +840,7 @@ public final class SwingLauncher {
             workspaceVisible=true;
             Dimension screen=screenSize();
             int target=Math.min(Math.max(780,regularWidth+450),Math.max(780,screen.width-40));
-            minimumHost(new Dimension(Math.min(target,750),620));
+            minimumHost(new Dimension(440,400));
             sizeHost(target,hostHeight());
             content.revalidate();
         }
@@ -792,7 +851,7 @@ public final class SwingLauncher {
         if(!workspaceVisible)return;
         content.remove(workspace);workspaceVisible=false;
         face.clearWorkspacePreview();
-        minimumHost(new Dimension(520,590));
+        minimumHost(new Dimension(440,400));
         sizeHost(regularWidth,hostHeight());
         content.revalidate();content.repaint();refresh();
     }
@@ -809,7 +868,7 @@ public final class SwingLauncher {
     }
     private void applyEnhancedDisplay(){
         if(!model.enhanced()){
-            face.setTypeScale(1.0f);face.setShiftLabelChoice(2);return;
+            face.setTypeScale(model.desktopLcdScale());face.setShiftLabelChoice(2);return;
         }
         face.setTypeScale(new float[]{1f,1.08f,1.16f}[model.enhancedLcdFontChoice()]);
         face.setShiftLabelChoice(model.enhancedShiftLegendChoice());
@@ -1075,7 +1134,7 @@ public final class SwingLauncher {
                             model.angle()==Expression.Angle.GRAD?angle*200/Math.PI:angle;
                         model.presentResult(model.format().format(visible.abs())+"∠"+model.format().format(theta));break;
                     case CwFormatMenu.ENGINEERING:
-                        model.presentResult(EngineeringSymbols.format(n,model.format()));break;
+                        model.startEngineeringConversion(n);break;
                     case CwFormatMenu.SEXAGESIMAL:
                         model.presentResult(SexagesimalMath.format(n,model.angle()));break;
                     default:throw new IllegalArgumentException("FORMAT action");
@@ -1088,6 +1147,9 @@ public final class SwingLauncher {
                     JOptionPane.showMessageDialog(window,
                         "Linear-input calculus form is not yet ported. Switch to MathIO to use the Android template.",
                         "Catalog form pending",JOptionPane.INFORMATION_MESSAGE);
+            }else if(command.startsWith("EDIT_VAR:")){
+                catalogForm=new CatalogFormWorkflow(model,command,null,null);
+                face.setHardwareView(catalogForm.view());
             }else if(command.equals("DEFINE_F")||command.equals("DEFINE_G")||
                      command.equals("RECT_TO_POLAR")||command.equals("POLAR_TO_RECT")||
                      command.equals("SEXAGESIMAL")||command.equals("STAT_NORM")||
@@ -1118,6 +1180,8 @@ public final class SwingLauncher {
         refresh();
     }
     private void handleKey(String key){
+        refreshIdleTimer();
+        if(commercialProfile==null&&model.engineeringConversion()&&model.engineeringKey(key)){refresh();return;}
         if("PAGE_UP".equals(key)||"PAGE_DOWN".equals(key)){
             if(commercialProfile!=null)return;
             if(model.profile()==DesktopModel.Profile.CW&&hardwareSession!=null&&
@@ -1139,6 +1203,7 @@ public final class SwingLauncher {
         if(catalogForm!=null){
             if("HOME".equals(key)||"MODE".equals(key)){catalogForm=null;deviceMenus.close();face.clearHardwareView();openModes();return;}
             if(deviceMenus.isOpen()){
+                if("SHIFT".equals(key)){model.press(key);refresh();return;}
                 if(key.startsWith("LCD_MENU_PICK:")){
                     try{deviceMenus.choose(Integer.parseInt(key.substring("LCD_MENU_PICK:".length())));}
                     catch(NumberFormatException ignored){}
@@ -1447,7 +1512,7 @@ public final class SwingLauncher {
             closeOverlay();deviceMenus.format();refresh();return;
         }
         if(deviceMenus.isOpen()){
-            deviceMenus.press(key);refresh();return;
+            if("SHIFT".equals(key))model.press(key);else deviceMenus.press(key);refresh();return;
         }
         if(hardwareSession==null&&overlayKind==null&&"RCL".equals(key)){
             boolean store=model.shift();
@@ -1598,7 +1663,8 @@ public final class SwingLauncher {
             face.setOverlay(menu.title,menu.entries,menu.selected,menu.children);
         }else if(overlayKind==null)face.clearOverlay();
         face.repaint();
-        if(!model.isPowered()){status.setText("  Power off   ·   "+(model.cwLayout()?"Hold ON or press F5 to turn on":"Press ON or F5 to turn on"));return;}
+        if(!model.isPowered()){idlePower.stop();status.setText("  Power off   ·   "+(model.cwLayout()?"Hold ON or press F5 to turn on":"Press ON or F5 to turn on"));return;}
+        if(!idlePower.isRunning()||idlePower.getInitialDelay()!=(model.cwLayout()?model.autoPowerOffMinutes():10)*60_000)refreshIdleTimer();
         if(graphWorkbenchVisible){status.setText("  Advanced   ·   Graph   ·   Click an LCD field, then Plot curve or Ctrl+Enter");return;}
         status.setText("  "+(model.enhanced()?"ArcMath Advanced":model.cwLayout()?"fx-991CW":"fx-991ES")+
              "   ·   "+model.mode()+"   ·   "+(hardwareSession!=null?"Physical LCD mode screen · BACK previous · TOOLS operations":workspaceVisible?"Batch editor in this window":model.status())+"   ·   Ctrl+L: complete digits");
@@ -1675,7 +1741,7 @@ public final class SwingLauncher {
             CommercialCalculator dj=new CommercialCalculator(CommercialCalculator.Model.DJ_120D);
             for(String k:new String[]{"1","2","+","3","="})dj.press(k);
             if(dj.value().doubleValue()!=15)throw new AssertionError("DJ source engine");
-            System.out.println("PASS: ArcMath Studio desktop v4.26.19 HF10 Stage 4A shared AST and commercial self-test");return;
+            System.out.println("PASS: ArcMath Studio desktop v4.26.20 HF10 Stage 4A shared AST and commercial self-test");return;
         }
         SwingUtilities.invokeLater(()->{
             SwingLauncher app=new SwingLauncher();

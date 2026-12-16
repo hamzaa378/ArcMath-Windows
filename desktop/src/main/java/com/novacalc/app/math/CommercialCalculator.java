@@ -246,11 +246,11 @@ public final class CommercialCalculator {
         else entry=entry.substring(0,entry.length()-1);
         hasInput=!entry.equals("0");
     }
-    private void clearEntry(){
+    private void clearEntry(){overflowDigits="";
         if(reviewIndex>=0){exitReview();return;}
         error="";entry="0";replaceEntry=false;finalized=false;hasInput=false;markingUp=false;
     }
-    private void clearAll(){
+    private void clearAll(){overflowDigits="";
         displaySetup=false;afterAc=true;
         error="";accumulator=BigDecimal.ZERO;entry="0";pending="";lastOperator="";
         lastOperand=BigDecimal.ZERO;lastLeft=BigDecimal.ZERO;replaceEntry=true;finalized=false;hasInput=false;markingUp=false;
@@ -387,11 +387,19 @@ public final class CommercialCalculator {
                 rounding==Round.UP?RoundingMode.UP:RoundingMode.HALF_UP;
         return value.setScale(places,rm);
     }
+    private String overflowDigits="";
     private boolean checkAndSet(BigDecimal value){
-        if(value.abs().compareTo(new BigDecimal("1000000000000"))>=0){fail("12-digit overflow");return false;}
+        if(value.abs().compareTo(new BigDecimal("1000000000000"))>=0){
+            fail("12-digit overflow");
+            if(model==Model.DJ_120D){
+                overflowDigits=raw(value.movePointLeft(12).round(new MathContext(12,RoundingMode.DOWN)));
+                if(!overflowDigits.contains("."))overflowDigits+=".";
+            }
+            return false;
+        }
         return true;
     }
-    private void fail(String why){error=why;entry="0";pending="";replaceEntry=true;steps.clear();totalSteps=0;exitReview();}
+    private void fail(String why){overflowDigits="";error=why;entry="0";pending="";replaceEntry=true;steps.clear();totalSteps=0;exitReview();}
     private static int enteredDigitCount(String v){return v.replace("-","").replace(".","").length();}
     private static int significantDigitCount(String v){return v.replace("-","").replace(".","").replaceFirst("^0+(?!$)","").length();}
     private static String raw(BigDecimal n){String s=n.stripTrailingZeros().toPlainString();return "-0".equals(s)?"0":s;}
@@ -609,7 +617,7 @@ public final class CommercialCalculator {
     }
     public String display(){
         if(displaySetup)return separateFormatted("8888888888",displayCandidate)+decimalMark(displayCandidate);
-        if(error())return "E";
+        if(error())return overflowDigits.isEmpty()?"E":overflowDigits;
         if(goToPending)return goToDigits.isEmpty()?"0":goToDigits;
         if(correcting&&!correctionEntry.isEmpty()){
             String[] parts=correctionEntry.split("\\.",-1);
@@ -621,7 +629,7 @@ public final class CommercialCalculator {
             n=n.setScale(decimalPlaces,rm);
         }else if(model==Model.DJ_120D&&rounding!=Round.F&&decimalPlaces==-2){n=n.setScale(2,rounding==Round.CUT?RoundingMode.DOWN:rounding==Round.UP?RoundingMode.UP:RoundingMode.HALF_UP);}
         else if(n.precision()-n.scale()>12)n=n.round(new MathContext(12,RoundingMode.HALF_UP));
-        else if(n.scale()>0){int integer=Math.max(1,n.precision()-n.scale());n=n.setScale(Math.min(11,Math.max(0,12-integer)),RoundingMode.HALF_UP).stripTrailingZeros();}
+        else if(n.scale()>0){int integer=Math.max(1,n.precision()-n.scale());n=n.setScale(Math.min(11,Math.max(0,12-integer)),model==Model.DJ_120D?RoundingMode.DOWN:RoundingMode.HALF_UP).stripTrailingZeros();}
         String s=n.toPlainString();
         if(s.contains(".")){
             String[] pair=s.split("\\.",-1);
@@ -658,7 +666,7 @@ public final class CommercialCalculator {
         p.setProperty("finalized",Boolean.toString(finalized));p.setProperty("hasInput",Boolean.toString(hasInput));
         p.setProperty("markingUp",Boolean.toString(markingUp));p.setProperty("markupResult",Boolean.toString(markupResult));
         p.setProperty("mrcLast",Boolean.toString(mrcLast));p.setProperty("gtLast",Boolean.toString(gtLast));
-        p.setProperty("error",error);p.setProperty("grouping",grouping.name());
+        p.setProperty("error",error);p.setProperty("overflowDigits",overflowDigits);p.setProperty("grouping",grouping.name());
         p.setProperty("alternateGrouping",alternateGrouping.name());
         p.setProperty("alternateDisplay",Boolean.toString(alternateDisplay));
         p.setProperty("rounding",rounding.name());p.setProperty("decimalPlaces",Integer.toString(decimalPlaces));
@@ -725,7 +733,7 @@ public final class CommercialCalculator {
             entry=p.getProperty("entry");accumulator=newAcc;memory=newMemory;grandTotal=newGT;
             lastOperand=newOperand;lastLeft=newLeft;lastOperator=p.getProperty("lastOperator","");
             markupCost=newMarkupCost;markupProfit=newMarkupProfit;
-            pending=p.getProperty("pending","");error=p.getProperty("error","");
+            pending=p.getProperty("pending","");error=p.getProperty("error","");overflowDigits=p.getProperty("overflowDigits","");
             replaceEntry=Boolean.parseBoolean(p.getProperty("replaceEntry"));
             finalized=Boolean.parseBoolean(p.getProperty("finalized"));
             hasInput=Boolean.parseBoolean(p.getProperty("hasInput"));

@@ -34,6 +34,13 @@ public final class CommercialDesktopPanel extends JPanel {
     private final Consumer<String> handler;
     private final JTextArea tape=new JTextArea(5,28);
     private final JScrollPane tapeScroll=new JScrollPane(tape);
+    // DJ-120D guide: about 6 min; use the same family interval for MJ-12D.
+    private final Timer idlePower=new Timer(360_000,e->expireIdle());
+    private boolean sleeping;
+    void expireIdle(){sleeping=true;shutdown();idlePower.stop();refresh();}
+    private void restartIdle(){if(isShowing()&&!sleeping){
+        idlePower.setRepeats(false);idlePower.restart();
+    }}
     private final Timer autoReview=new Timer(500,e->autoTick());
     private final Timer heldReview=new Timer(120,e->heldTick());
     private int autoIndex,heldDirection;
@@ -43,7 +50,8 @@ public final class CommercialDesktopPanel extends JPanel {
     void onDisplayChanged(Runnable callback){displayChanged=callback;}
     private JPanel housing;
     public void shutdown(){autoReview.stop();heldReview.stop();for(Timer timer:pressTimers)timer.stop();}
-    @Override public void removeNotify(){shutdown();super.removeNotify();}
+    @Override public void addNotify(){super.addNotify();restartIdle();}
+    @Override public void removeNotify(){idlePower.stop();shutdown();super.removeNotify();}
     public boolean autoReviewRunning(){return autoReview.isRunning();}
     private void autoTick(){
         if(!calculator().canReview()||autoIndex>=calculator().reviewableSteps().size()){autoReview.stop();return;}
@@ -68,6 +76,7 @@ public final class CommercialDesktopPanel extends JPanel {
         sessions.persist(model);refresh();
     }
     // DJ settings use the calculator LCD and existing keys, not Swing input dialogs.
+    private JPanel djSelectorPanel;
     private final javax.swing.JRadioButton[] roundingButtons=new javax.swing.JRadioButton[4];
     private final javax.swing.JRadioButton[] decimalButtons=new javax.swing.JRadioButton[6];
     private static final int[] PHYSICAL_DECIMALS={4,3,2,1,0,-2};
@@ -96,10 +105,15 @@ public final class CommercialDesktopPanel extends JPanel {
         b.setVerticalTextPosition(SwingConstants.TOP);b.setIconTextGap(0);
         b.setMargin(new Insets(0,1,0,1));b.setBorderPainted(false);
     }
+    private static final javax.swing.Icon COMPACT_DETENT=new javax.swing.Icon(){
+        public int getIconWidth(){return 1;}
+        public int getIconHeight(){return 1;}
+        public void paintIcon(java.awt.Component c,java.awt.Graphics g,int x,int y){}
+    };
     private JPanel djSelectors(){
         JPanel panel=new JPanel(new java.awt.GridLayout(2,1));panel.setOpaque(false);
-        JPanel round=new JPanel(new java.awt.FlowLayout(java.awt.FlowLayout.CENTER,4,0));round.setOpaque(false);
-        JPanel dec=new JPanel(new java.awt.FlowLayout(java.awt.FlowLayout.CENTER,4,0));dec.setOpaque(false);
+        JPanel round=new JPanel(new java.awt.GridLayout(1,0,2,0));round.setOpaque(false);
+        JPanel dec=new JPanel(new java.awt.GridLayout(1,0,2,0));dec.setOpaque(false);
         javax.swing.ButtonGroup rg=new javax.swing.ButtonGroup(),dg=new javax.swing.ButtonGroup();
         String[] rl={"F","CUT","UP","5/4"};String[] dl={"4","3","2","1","0","ADD₂"};
         for(int i=0;i<rl.length;i++){
@@ -125,6 +139,11 @@ public final class CommercialDesktopPanel extends JPanel {
         this.handler=this::press;
         boolean djModel=model==CommercialCalculator.Model.DJ_120D;
         setBackground(StudioTheme.CANVAS);
+        addHierarchyListener(e->{
+            if((e.getChangeFlags()&java.awt.event.HierarchyEvent.SHOWING_CHANGED)!=0){
+                if(isShowing())restartIdle();else idlePower.stop();
+            }
+        });
         housing=new JPanel(new BorderLayout(0,7)){
             @Override protected void paintComponent(java.awt.Graphics raw){
                 java.awt.Graphics2D g=(java.awt.Graphics2D)raw.create();
@@ -133,6 +152,7 @@ public final class CommercialDesktopPanel extends JPanel {
         };
         housing.setOpaque(false);housing.setBorder(BorderFactory.createEmptyBorder(13,20,20,20));
         JPanel display=new JPanel(new BorderLayout(2,4)){
+            @Override public void doLayout(){super.doLayout();fitLcd();}
             @Override protected void paintComponent(java.awt.Graphics raw){
                 java.awt.Graphics2D g=(java.awt.Graphics2D)raw.create();StudioTheme.antialias(g);
                 StudioTheme.gradient(g,0,0,getWidth(),getHeight(),10,new Color(16,22,21),new Color(67,77,74));
@@ -154,20 +174,32 @@ public final class CommercialDesktopPanel extends JPanel {
         lcd.setForeground(new Color(22,42,34));
         display.add(indicator,BorderLayout.NORTH);
         display.add(lcd,BorderLayout.CENTER);
+        display.addComponentListener(new java.awt.event.ComponentAdapter(){
+            @Override public void componentResized(java.awt.event.ComponentEvent event){fitLcd();}
+        });
         display.setPreferredSize(new Dimension(10,djModel?96:83));
-        JPanel keyboard=new JPanel(new GridBagLayout()){
+        JPanel keyboard=new JPanel(null){
             @Override public void doLayout(){
-                super.doLayout();
+                int gap=getHeight()<145?1:2;
                 for(java.awt.Component component:getComponents()){
                     if(!(component instanceof JButton b))continue;
+                    int[] cell=(int[])b.getClientProperty("arcmath.keyCell");
+                    int x=getWidth()*cell[0]/6,y=getHeight()*cell[1]/6;
+                    int right=getWidth()*(cell[0]+1)/6,bottom=getHeight()*(cell[1]+cell[2])/6;
+                    b.setBounds(x+gap,y+gap,Math.max(1,right-x-2*gap),Math.max(1,bottom-y-2*gap));
                     String full=(String)b.getClientProperty("arcmath.fullCap");
                     String shortCap=(String)b.getClientProperty("arcmath.shortCap");
                     if(full==null||shortCap==null)continue;
+                    boolean tight=b.getWidth()<36||b.getHeight()<16;
+                    Insets want=tight?new Insets(0,0,1,0):new Insets(2,3,5,3);
+                    if(!want.equals(b.getInsets()))b.setBorder(BorderFactory.createEmptyBorder(want.top,want.left,want.bottom,want.right));
                     Font normal=(Font)b.getClientProperty("arcmath.capFont");
                     int usable=b.getWidth()-b.getInsets().left-b.getInsets().right-2;
                     boolean wide=b.getFontMetrics(normal).stringWidth(full)<=usable;
                     String label=wide?full:shortCap;
-                    Font font=wide?normal:normal.deriveFont(Math.min(normal.getSize2D(),9f));
+                    Font font=normal.deriveFont(Math.max(7f,Math.min(wide?normal.getSize2D():9f,b.getHeight()-6f)));
+                    while(font.getSize2D()>7f&&b.getFontMetrics(font).stringWidth(label)>usable)
+                        font=font.deriveFont(font.getSize2D()-1f);
                     if(!label.equals(b.getText()))b.setText(label);
                     if(!font.equals(b.getFont()))b.setFont(font);
                 }
@@ -206,8 +238,8 @@ public final class CommercialDesktopPanel extends JPanel {
             });
             button.setFont(new Font(Font.SANS_SERIF,Font.BOLD,numeric?18:faceLabel.length()>6?10:12));
             String shortCap=switch(key){
-                case "AUTO REVIEW" -> "AUTO";case "CORRECT" -> "CORR";case "GO TO" -> "GOTO";
-                case "▲" -> "◂ CHK";case "▼" -> "CHK ▸";default -> faceLabel;
+                case "AUTO REVIEW" -> "AUTO";case "CORRECT" -> "CORR";case "GO TO" -> "GO";
+                case "▲" -> "◂";case "▼" -> "▸";default -> faceLabel;
             };
             button.putClientProperty("arcmath.fullCap",faceLabel);
             button.putClientProperty("arcmath.shortCap",shortCap);
@@ -224,7 +256,8 @@ public final class CommercialDesktopPanel extends JPanel {
                 @Override public void mouseExited(MouseEvent e){hold.stop();stopHeldReview();}
             });
             button.addActionListener(e->{if(!longPressed[0])handler.accept(key);longPressed[0]=false;});
-            keyboard.add(button,c);
+            button.putClientProperty("arcmath.keyCell",new int[]{col,row,c.gridheight});
+            keyboard.add(button);
         }
         JPanel top=new JPanel(new BorderLayout(4,8));top.setOpaque(false);
         JButton chooser=StudioTheme.button("‹ Profiles",StudioTheme.Key.FUNCTION);
@@ -245,9 +278,10 @@ public final class CommercialDesktopPanel extends JPanel {
         mark.add(StudioTheme.label(djModel?"BUSINESS  /  REVIEW":"BUSINESS  /  COMPACT",9,StudioTheme.MUTED,true,false),BorderLayout.CENTER);
         faceHeader.add(mark,BorderLayout.WEST);faceHeader.add(solar,BorderLayout.EAST);
         top.add(faceHeader,BorderLayout.CENTER);
+        int naturalHeaderHeight=faceHeader.getPreferredSize().height;
         if(model==CommercialCalculator.Model.DJ_120D){
             JPanel displayWithSelectors=new JPanel(new BorderLayout());displayWithSelectors.setOpaque(false);
-            displayWithSelectors.add(display,BorderLayout.CENTER);displayWithSelectors.add(djSelectors(),BorderLayout.SOUTH);
+            displayWithSelectors.add(display,BorderLayout.CENTER);djSelectorPanel=djSelectors();displayWithSelectors.add(djSelectorPanel,BorderLayout.SOUTH);
             top.add(displayWithSelectors,BorderLayout.SOUTH);
         }else top.add(display,BorderLayout.SOUTH);
         JPanel bottom=new JPanel(new BorderLayout(4,5));bottom.setOpaque(false);
@@ -265,11 +299,13 @@ public final class CommercialDesktopPanel extends JPanel {
             JButton precision=StudioTheme.button("Rounding…",StudioTheme.Key.FUNCTION);
             precision.addActionListener(e->showDjSettings());tools.add(precision);
         }
-        bottom.add(info,BorderLayout.NORTH);bottom.add(tools,BorderLayout.CENTER);
+        JPanel bottomBar=new JPanel(new BorderLayout());bottomBar.setOpaque(false);
+        bottomBar.add(info,BorderLayout.NORTH);bottomBar.add(tools,BorderLayout.CENTER);
+        bottom.add(bottomBar,BorderLayout.NORTH);
         tape.setEditable(false);tape.setFont(new Font(Font.MONOSPACED,Font.PLAIN,12));
         tape.setBackground(StudioTheme.PANEL);tape.setForeground(StudioTheme.TEXT);
         tapeScroll.setPreferredSize(new Dimension(310,100));
-        bottom.add(tapeScroll,BorderLayout.SOUTH);
+        bottom.add(tapeScroll,BorderLayout.CENTER);
         housing.add(top,BorderLayout.NORTH);housing.add(keyboard,BorderLayout.CENTER);
         // Body size is based on Casio's front footprints, not a width and height
         // independently clamped to preferred Swing component sizes.
@@ -279,9 +315,45 @@ public final class CommercialDesktopPanel extends JPanel {
             public Dimension preferredLayoutSize(java.awt.Container parent){return djModel?new Dimension(520,680):new Dimension(455,550);}
             public Dimension minimumLayoutSize(java.awt.Container parent){return new Dimension(325,420);}
             public void layoutContainer(java.awt.Container parent){
-                int footer=Math.min(bottom.getPreferredSize().height,parent.getHeight()/3);
+                
+                int footer=Math.min(bottom.getPreferredSize().height,
+                    tapeVisible?Math.max(bottomBar.getPreferredSize().height+18,parent.getHeight()/4):parent.getHeight()/5);
                 int available=Math.max(1,parent.getHeight()-footer-5);
                 Dimension body=fittedBody(parent.getWidth(),available,djModel);
+                double density=Math.max(0,Math.min(1,(body.height-300)/245.0));
+                int header=(int)Math.round(naturalHeaderHeight*Math.max(0,Math.min(1,(body.height-410)/110.0)));
+                faceHeader.setVisible(header>=14);
+                faceHeader.setPreferredSize(new Dimension(1,header));
+                boolean compact=body.height<425||body.width<270;
+                if(djSelectorPanel!=null){
+                    djSelectorPanel.setPreferredSize(new Dimension(1,32+(int)Math.round(31*density)));
+                    for(var group:java.util.List.of(roundingButtons,decimalButtons)){
+                        for(var choice:group){
+                            boolean icons=!compact;
+                            if((choice.getIcon()!=COMPACT_DETENT)!=icons){
+                                if(icons){sliderDetent(choice);choice.setOpaque(false);}
+                                else{
+                                    choice.setIcon(COMPACT_DETENT);choice.setSelectedIcon(COMPACT_DETENT);
+                                    choice.setBorderPainted(true);
+                                    choice.setBorder(BorderFactory.createEmptyBorder(0,0,0,0));
+                                    choice.setOpaque(choice.isSelected());
+                                    choice.setBackground(new Color(82,87,97));
+                                }
+                            }
+                            if(compact)choice.setOpaque(choice.isSelected());
+                        }
+                    }
+                }
+                int edge=7+(int)Math.round(13*density);
+                Insets bodyInsets=new Insets(5+(int)Math.round(8*density),edge,8+(int)Math.round(12*density),edge);
+                if(!bodyInsets.equals(housing.getInsets()))
+                    housing.setBorder(BorderFactory.createEmptyBorder(bodyInsets.top,edge,bodyInsets.bottom,edge));
+                Dimension targetDisplay=new Dimension(10,48+(int)Math.round((djModel?48:35)*density));
+                if(!targetDisplay.equals(display.getPreferredSize()))display.setPreferredSize(targetDisplay);
+                int displayV=3+(int)Math.round(7*density),displayH=6+(int)Math.round(8*density);
+                int displayBottom=3+(int)Math.round(10*density);
+                if(!new Insets(displayV,displayH,displayBottom,displayH).equals(display.getInsets()))
+                    display.setBorder(BorderFactory.createEmptyBorder(displayV,displayH,displayBottom,displayH));
                 int topInset=(available-body.height)/2;
                 housing.setBounds((parent.getWidth()-body.width)/2,topInset,body.width,body.height);
                 bottom.setBounds(0,topInset+body.height+5,parent.getWidth(),footer);
@@ -293,6 +365,22 @@ public final class CommercialDesktopPanel extends JPanel {
         double ratio=review?191.0/140:140.0/123;
         int w=Math.max(1,(int)Math.floor(Math.min(Math.min(width-8,(height-15)/ratio+12),review?500:445)));
         return new Dimension(w,Math.max(1,(int)Math.round((w-12)*ratio+15)));
+    }
+    private void fitLcd(){
+        int indicatorWidth=indicator.getWidth()-2;
+        if(indicatorWidth>0){
+            Font flags=new Font(Font.MONOSPACED,Font.PLAIN,12);
+            String text=indicator.getText();
+            while(text!=null&&flags.getSize()>6&&indicator.getFontMetrics(flags).stringWidth(text)>indicatorWidth)
+                flags=flags.deriveFont(flags.getSize2D()-1f);
+            if(!flags.equals(indicator.getFont()))indicator.setFont(flags);
+        }
+        int width=Math.max(1,lcd.getWidth()-2), height=Math.max(1,lcd.getHeight());
+        if(width<=1||height<=1)return;
+        Font f=new Font(Font.MONOSPACED,Font.BOLD,Math.min(32,Math.max(8,height-2)));
+        String value=lcd.getText()==null?"":lcd.getText();
+        while(f.getSize()>7&&lcd.getFontMetrics(f).stringWidth(value)>width)f=f.deriveFont(f.getSize2D()-1);
+        if(!f.equals(lcd.getFont()))lcd.setFont(f);
     }
     Dimension caseSize(){return new Dimension(Math.max(1,housing.getWidth()-12),Math.max(1,housing.getHeight()-15));}
     void showOptions(){
@@ -348,6 +436,8 @@ public final class CommercialDesktopPanel extends JPanel {
     }
     public void press(String key){
         if(key==null)return;
+        if(sleeping){if(!"AC".equals(key))return;sleeping=false;}
+        restartIdle();
         if(settingsStep!=0){settingsKey(key);return;}
         String translated=key;
         if("UP".equals(key))translated="▲";
@@ -384,7 +474,8 @@ public final class CommercialDesktopPanel extends JPanel {
             return;
         }
         indicator.setText(calc.indicator());
-        String shown=calc.display();
+        String shown=sleeping?"":calc.display();
+        if(sleeping)indicator.setText("");
         lcd.setText(shown);
         // Fit the 12-digit LCD under Windows font scaling without changing
         // the stored commercial result or hiding a trailing digit.
@@ -399,6 +490,7 @@ public final class CommercialDesktopPanel extends JPanel {
         StringBuilder text=new StringBuilder();if(tapeVisible){text.append("REVIEW TAPE (first 150 steps)\n");int i=0;
             for(CommercialCalculator.Step step:calc.reviewableSteps())text.append(String.format(java.util.Locale.US,"%03d  %s%n",++i,step));}
         if(!tape.getText().contentEquals(text))tape.setText(text.toString());
+        fitLcd();
         if(tapeScroll.isVisible()!=tapeVisible){tapeScroll.setVisible(tapeVisible);revalidate();}
         displayChanged.run();
     }

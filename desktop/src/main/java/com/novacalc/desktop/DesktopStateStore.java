@@ -60,6 +60,8 @@ public final class DesktopStateStore {
         p.setProperty("complexPolar",Boolean.toString(m.complexPolar()));
         p.setProperty("statFrequencyDefault",Boolean.toString(m.statFrequencyDefault()));
         p.setProperty("engineeringSymbols",Boolean.toString(m.engineeringSymbols()));
+        p.setProperty("cwContrast",Integer.toString(m.cwContrast()));
+        p.setProperty("desktopLcdScale",Float.toString(m.desktopLcdScale()));
         p.setProperty("smallLineFont",Boolean.toString(m.smallLineFont()));
         p.setProperty("enhancedTableLimit",Integer.toString(m.enhancedTableLimit()));
         if(m.enhanced()){
@@ -157,9 +159,12 @@ public final class DesktopStateStore {
         m.setComplexPolar(Boolean.parseBoolean(p.getProperty("complexPolar","false")));
         m.setStatFrequencyDefault(Boolean.parseBoolean(p.getProperty("statFrequencyDefault","false")));
         m.setEngineeringSymbols(Boolean.parseBoolean(p.getProperty("engineeringSymbols","false")));
+        m.setCwContrast(integer(p,"cwContrast",4,0,8));
+        try{m.setDesktopLcdScale(Float.parseFloat(p.getProperty("desktopLcdScale","1.0")));}
+        catch(NumberFormatException ignored){m.setDesktopLcdScale(1f);}
         m.setSmallLineFont(Boolean.parseBoolean(p.getProperty("smallLineFont","false")));
-        int qr=integer(p,"cwQrVersion",3,3,11);
-        m.setCwQrVersion(qr==11?11:3);
+        int qr=integer(p,"cwQrVersion",DesktopModel.DEFAULT_CW_QR_VERSION,3,11);
+        m.setCwQrVersion(qr==3?3:DesktopModel.DEFAULT_CW_QR_VERSION);
         int autoOff=integer(p,"autoPowerOffMinutes",10,10,60);
         m.setAutoPowerOffMinutes(autoOff==60?60:10);
         if(m.enhanced()){
