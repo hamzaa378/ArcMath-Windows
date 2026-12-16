@@ -1,0 +1,19 @@
+id,defect,stage3c_scenario_or_new_evidence,implementation,screenshot_basename,test_layer,status,physical_acceptance
+D01,Scalar alignment,"014,015,037",PhysicalFacePanel.drawLCD,02-scalar;03-ans,model/render/native,IMPLEMENTED_TESTED,NOT_ESTABLISHED
+D02,Blank caret,001,PhysicalFacePanel.drawLCD/drawNaturalInput,01-idle,render/native,IMPLEMENTED_TESTED,NOT_ESTABLISHED
+D03,HOME labels and geometry,001,PhysicalFacePanel.drawHomeGrid,11-home,capture; native mode selection,PARTIAL_GEOMETRY_REVIEW,NOT_ESTABLISHED
+D04,Four-row menu,"003,006,007,031",CwLcdPolicy; PhysicalFacePanel.drawCwMenu/mouse routing,10-menu-scroll,model/render/native,IMPLEMENTED_TESTED,NOT_ESTABLISHED
+D05,Unnecessary headings/footer,"001,003,006,007,031",PhysicalFacePanel.drawLCD/drawCwMenu/drawHardwareView,01-idle;10-menu-scroll,render/native,IMPLEMENTED_SELECTED_SCREENS,NOT_ESTABLISHED
+D06,Base-N idle,009,AndroidModeFlow.view; PhysicalFacePanel.drawHardwareView,12-base-idle,model/native,IMPLEMENTED_TESTED,NOT_ESTABLISHED
+D07,Binary truncation and scalar paging,"020,039",CwLcdPolicy; BaseNLcdLayout; DesktopModel.stepPage; PhysicalFacePanel.numericLine,13-base-binary;14-base-binary-large-type;20-long-result,model/render/native,IMPLEMENTED_TESTED,NOT_ESTABLISHED
+D08,Matrix/Vector idle,"010,011",AndroidModeFlow.matrixEntry/vectorEntry; PhysicalFacePanel.drawHardwareView,15-matrix-entry;17-vector-entry,model/native,IMPLEMENTED_TESTED,NOT_ESTABLISHED
+D09,Matrix size,027,AndroidModeFlow.matrixSizeCW; PhysicalFacePanel.drawCwMenu,16-matrix-size,model/native,IMPLEMENTED_TESTED,NOT_ESTABLISHED
+D10,Vector dimension,028,AndroidModeFlow.vectorDimensionCW; PhysicalFacePanel.drawCwMenu,18-vector-size,model/native,IMPLEMENTED_TESTED,NOT_ESTABLISHED
+D11,Polynomial exponents,"026,040",PhysicalFacePanel.drawAndroidEquation; AndroidModeFlow.tableView,24-equation-degree-*;25-inequality-degree-*,model/captures,IMPLEMENTED_TESTED_PARTIAL_GUI,NOT_ESTABLISHED
+D12,Dedicated errors,038,DesktopModel.evaluate; PhysicalFacePanel.drawCwError; SwingLauncher,07-math-error;09-syntax-error,model/render/native,IMPLEMENTED_TESTED,NOT_ESTABLISHED
+D13,Error location,038_EXTENSION,MathIOEvaluator; ExpressionFailureLocation; DesktopModel.press; SwingLauncher,08-error-recovery,model/native,IMPLEMENTED_PARTIAL_SPANS,NOT_ESTABLISHED
+D14,Physical rocker,"001,036",PhysicalFacePanel.drawCursorPad,none,not executed,DEFERRED,NOT_ESTABLISHED
+D15,Keyboard-only acceptance,"015,018,019,045",SwingLauncher; HF10NativeFidelityTest,native/07-scrolled-menu,native subset; 22 HF9 retained assertions,PARTIAL_COVERAGE,NOT_ESTABLISHED
+D16,Table false notice,047,PhysicalFacePanel.drawAndroidStyleGrid,23-defined-table-empty,model/capture,IMPLEMENTED_WORDING_REVIEW,NOT_ESTABLISHED
+N01,Initial signed minimum,Stage4A new model finding,BaseNCalculator.insert; AndroidModeFlow,13-base-binary (positive example),model 8 values x 4 bases,IMPLEMENTED_TESTED,NOT_ESTABLISHED
+N02,Quartic fifth coefficient omitted,Stage4A source/render finding,AndroidModeFlow.tableView; PhysicalFacePanel.drawAndroidEquation/hit region,24-equation-degree-4;25-inequality-degree-4,model/captures,IMPLEMENTED_TESTED_PARTIAL_GUI,NOT_ESTABLISHED

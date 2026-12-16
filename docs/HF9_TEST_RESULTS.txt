@@ -1,0 +1,41 @@
+PASS: 58 HF6 literal manual-derived assertions
+PASS: 84 HF7 deeper physical functionality assertions
+PASS: 62 HF8 physical workflow assertions
+PASS: 15 v4.23 in-LCD ES CALC and SOLVE assertions
+PASS: 43 host Matrix/Vector grid and output assertions
+PASS: 48 inequality signs, isolated zeros, repeated roots, quartic/cubic intervals
+PASS: 51 independent hardware core assertions
+PASS: 46 v4.26.13 Windows coefficient input/output/return assertions
+PASS: 63 v4.26.6 Android Table, Statistics result detail, and categorized Catalog checks
+PASS: 19 Windows-hosted Table/state/Statistics Android-derived assertions
+PASS: 34 HF9 keyboard and manual-derived menu assertions
+PASS: 59 v4.23.3 Windows-compatible physical menu, submenu and Statistics checks
+Programs passed: 12/12
+KNOWN OPEN: CrossProfileAndroidFlowTest (legacy inequality and Vector menu assertions); not in targeted gate.
+PASS: desktop targeted regression gate. Full physical hardware acceptance not established.
+
+Native keyboard-only test on Linux/Xvfb (Java 21, compilation target Java 17):
+CHECK 1 foreground and startup chooser = true
+CHECK 2 profile chooser arrow + Enter = true
+CHECK 3 HOME grid keyboard only = true
+CHECK 4 F7 opens Table TOOLS = true
+CHECK 5 Right opens child = true
+CHECK 6 F6 retains parent selection = true
+CHECK 7 real Left moves equation caret = true
+Function editor screenshot: /tmp/HF9-native-function-editor.png
+CHECK 8 Enter restores Table immediately = true
+CHECK 9 f(2)=4 = true
+CHECK 10 F9 g registration = true
+CHECK 11 FUNCTION route also restores Table = true
+CHECK 12 F10 VAR stores selected Table value to B = true
+CHECK 13 reopened Tools back is not stale = true
+CHECK 14 Settings retains Table session = true
+CHECK 15 CATALOG and BACK route = true
+CHECK 16 ES shortcut = true
+CHECK 17 ES numbered mode selection = true
+CHECK 18 ES table keyboard-only creation = true
+CHECK 19 DJ keyboard shortcut = true
+CHECK 20 DJ native arithmetic = true
+CHECK 21 MJ keyboard shortcut = true
+CHECK 22 MJ native arithmetic = true
+PASS: 22 HF9 native keyboard-only workflow assertions

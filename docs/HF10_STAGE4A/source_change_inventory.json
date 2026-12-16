@@ -1,0 +1,37 @@
+{
+  "changed_existing_files": [
+    ".github/workflows/desktop-ci.yml",
+    ".gitignore",
+    "README.md",
+    "desktop/core/src/main/java/com/novacalc/app/math/BaseNCalculator.java",
+    "desktop/core/src/main/java/com/novacalc/app/math/MathIOEvaluator.java",
+    "desktop/installer/windows/NovaCalcInstaller.nsi",
+    "desktop/portable/README_WINDOWS_PORTABLE.txt",
+    "desktop/portable/RUN_SELF_TEST_WINDOWS.cmd",
+    "desktop/portable/run-arcmath.bat",
+    "desktop/src/main/java/com/novacalc/desktop/AndroidModeFlow.java",
+    "desktop/src/main/java/com/novacalc/desktop/DesktopModel.java",
+    "desktop/src/main/java/com/novacalc/desktop/PhysicalFacePanel.java",
+    "desktop/src/main/java/com/novacalc/desktop/SwingLauncher.java",
+    "scripts/build_desktop.ps1",
+    "scripts/build_desktop.sh",
+    "scripts/package_linux.sh",
+    "scripts/package_linux_deb.sh",
+    "scripts/package_windows.ps1",
+    "scripts/run_desktop.bat",
+    "scripts/run_desktop.sh",
+    "scripts/test_windows_installer.ps1",
+    "scripts/verify_release_inventory.py"
+  ],
+  "new_java_sources": [
+    "desktop/tests/HF10NativeFidelityTest.java",
+    "desktop/tests/HF10ModelRegressionTest.java",
+    "desktop/tests/HF10RenderedGeometryTest.java",
+    "desktop/tests/HF10LcdEvidence.java",
+    "desktop/core/src/main/java/com/novacalc/app/math/ExpressionFailureLocation.java",
+    "desktop/src/main/java/com/novacalc/desktop/CwLcdPolicy.java"
+  ],
+  "removed_original_files": [],
+  "retained_tests": 58,
+  "compiled_test_evidence_sources": 62
+}

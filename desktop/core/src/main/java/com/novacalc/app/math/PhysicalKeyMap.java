@@ -17,6 +17,7 @@ public final class PhysicalKeyMap {
             case "√": return cw ? "root(" : "cbrt(";
             case "x²": return cw ? "log(" : "^3";
             case "xʸ": return cw ? "^(-1)" : "root(";
+            case "x⁻¹": return cw ? null : "!";
             case "log": return cw ? "10^(" : "10^(";
             case "ln": return "exp(";
             case "log□": return cw ? "ln(" : null;
@@ -75,12 +76,13 @@ public final class PhysicalKeyMap {
             case "0": return cw ? "x" : "Rnd";
             case ".": return cw ? "y" : "Ran#";
             case "1": return cw ? "D" : "STAT";
-            case "∫": return "Σ";
+            case "∫": return cw ? "Σ" : "d/dx";
+            case "x⁻¹": return cw ? "" : "x!";
             case "a b/c": return cw ? "mixed" : "d/c";
             case "Ans": return cw ? "" : "DRG▶";
             case "M+": return "M−";
             case "ENG": return "Pol";
-            case "S⇔D": return "FORMAT";
+            case "S⇔D": return cw?"":"a b/c";
             case "x": return cw ? "QR" : "";
             case "FUNCTION": return cw ? "f↔g" : "";
             // STYLE is a NovaCalc extension available only in SETTINGS,

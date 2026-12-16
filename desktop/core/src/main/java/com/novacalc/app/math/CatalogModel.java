@@ -34,6 +34,10 @@ public final class CatalogModel {
     /** CW exposes fourth matrix/vector registers, whereas ES has A–C only. */
     public static Item root(String app,boolean cwProfile){return root(app,cwProfile,false);}
     public static Item root(String app,boolean cwProfile,boolean pairedStatistics){
+        return root(app,cwProfile,pairedStatistics,null);
+    }
+    /** The physical STAT catalog exposes inline tokens, not Studio's convenience forms. */
+    public static Item root(String app,boolean cwProfile,boolean pairedStatistics,String physicalRegression){
         String mode=app==null?"CALCULATE":app.toUpperCase(Locale.ROOT);
         // On the original CW, the general CATALOG commands are not offered in Base-N.
         if(mode.equals("BASE-N"))return group("CATALOG");
@@ -70,14 +74,21 @@ public final class CatalogModel {
                         leaf("Q1","STAT_VALUE:q1"),leaf("Med","STAT_VALUE:median"),
                         leaf("Q3","STAT_VALUE:q3"),leaf("max(x)","STAT_VALUE:maxX")),
                 pairedStatistics ?
+                    (physicalRegression!=null?
+                        (physicalRegression.equals("QUADRATIC")?
+                            group("Regression",leaf("a","STAT_VALUE:regA"),leaf("b","STAT_VALUE:regB"),
+                                leaf("c","STAT_VALUE:regC"),insertion("x̂₁","x̂₁"),insertion("x̂₂","x̂₂"),insertion("ŷ","ŷ")):
+                            group("Regression",leaf("a","STAT_VALUE:regA"),leaf("b","STAT_VALUE:regB"),
+                                leaf("r","STAT_VALUE:regR"),insertion("x̂","x̂"),insertion("ŷ","ŷ"))):
                     group("Regression",leaf("Results / change type","STAT_REG"),
                         leaf("a","STAT_VALUE:regA"),leaf("b","STAT_VALUE:regB"),
                         leaf("c","STAT_VALUE:regC"),leaf("r","STAT_VALUE:regR"),
-                        leaf("ŷ / x̂","STAT_ESTIMATE")) :
-                    group("Norm Dist",insertion("P(","P("),insertion("Q(","Q("),
+                        leaf("ŷ / x̂","STAT_ESTIMATE"))) :
+                    (physicalRegression!=null?group("Norm Dist",insertion("P(","P("),insertion("Q(","Q("),
+                        insertion("R(","R("),insertion("→t","→t")):group("Norm Dist",insertion("P(","P("),insertion("Q(","Q("),
                         insertion("R(","R("),insertion("t(","statT("),
                         leaf("P/Q/R results","STAT_NORM"),
-                        leaf("Standardize x","STAT_STANDARDIZE"))));
+                        leaf("Standardize x","STAT_STANDARDIZE")))));
         if(mode.equals("COMPLEX"))categories.add(group("Complex",
                 insertion("i","i"),insertion("Absolute Value","abs("),
                 insertion("Argument","arg("),insertion("Conjugate","conj("),

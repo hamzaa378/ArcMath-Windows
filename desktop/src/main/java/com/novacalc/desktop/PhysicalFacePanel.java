@@ -6,7 +6,6 @@ import com.novacalc.app.math.GraphMath;
 import com.novacalc.app.math.LcdTextViewport;
 import com.novacalc.app.math.PhysicalKeyMap;
 import com.novacalc.app.math.PhysicalTouchPolicy;
-import com.novacalc.app.ui.PhysicalKeyPalette;
 import java.awt.BasicStroke;
 import java.awt.Color;
 import java.awt.Dimension;
@@ -48,7 +47,12 @@ public final class PhysicalFacePanel extends JPanel {
     private final ArrayList<PhysicalKey> keys=new ArrayList<>();
     private HardwareModeSession.View hardwareView;
     private PhysicalKey pendingKey;
+    private boolean studioSkin;
+    private String pendingPad;
+    void setStudioSkin(boolean enabled){studioSkin=enabled;rebuildKeys();repaint();}
     private float pendingX,pendingY;
+    private long pressedAt;
+    static final int CW_POWER_HOLD_MS=250;
     private String workspaceTitle;
     private String workspaceResult;
     private String overlayTitle;
@@ -60,17 +64,18 @@ public final class PhysicalFacePanel extends JPanel {
     private boolean homeInfo;
     // Recompute from the actual component size for both painting and input.
     // A resize can precede the next paint on Windows/HiDPI displays.
-    record FaceTransform(float scale,float offsetX,float offsetY) {
+    record FaceTransform(float scale,float scaleY,float offsetX,float offsetY) {
         float logicalX(int x){return (x-offsetX)/scale;}
-        float logicalY(int y){return (y-offsetY)/scale;}
+        float logicalY(int y){return (y-offsetY)/scaleY;}
         java.awt.Point componentPoint(double x,double y){
-            return new java.awt.Point((int)Math.round(offsetX+x*scale),(int)Math.round(offsetY+y*scale));
+            return new java.awt.Point((int)Math.round(offsetX+x*scale),(int)Math.round(offsetY+y*scaleY));
         }
     }
     FaceTransform faceTransform(){
-        float scale=Math.min(getWidth()/(float)FACE_W,getHeight()/(float)FACE_H);
-        if(!(scale>0))scale=1;
-        return new FaceTransform(scale,(getWidth()-FACE_W*scale)/2,(getHeight()-FACE_H*scale)/2);
+        float inset=studioSkin?14:0;
+        // Keep text, key caps, the LCD and hit targets on the same square-pixel scale.
+        float scale=Math.max(.01f,Math.min((getWidth()-inset)/(float)FACE_W,(getHeight()-inset)/(float)FACE_H));
+        return new FaceTransform(scale,scale,(getWidth()-FACE_W*scale)/2,(getHeight()-FACE_H*scale)/2);
     }
     private float typeScale=1;
     private float shiftLabelScale=1;
@@ -90,17 +95,18 @@ public final class PhysicalFacePanel extends JPanel {
     public boolean hasGraphOrCirclePreview(){return graphPreview!=null||circleRadians!=null;}
     public void clearGraphOrCirclePreview(){graphPreview=null;circleRadians=null;repaint();}
     private static final Color LCD_ES=new Color(189,206,184), LCD_CW=new Color(207,216,206);
-    private static final Color SHELL_ES=new Color(102,111,127), SHELL_CW=new Color(31,33,36);
     private static final Color INK=new Color(28,43,40), WHITE=new Color(241,242,244);
     private static final Color GOLD=new Color(233,195,95),PINK=new Color(233,140,167);
 
     public PhysicalFacePanel(DesktopModel model,Consumer<String> action){
         this.model=model;this.action=action;
-        setOpaque(true);setBackground(new Color(30,33,37));
+        setOpaque(true);setBackground(StudioTheme.CANVAS);
         setPreferredSize(new Dimension(420,875));
         // A physical keypad click should own subsequent native keyboard input.
         setFocusable(true);
         setRequestFocusEnabled(true);
+        setToolTipText("Calculator keypad");
+        getAccessibleContext().setAccessibleName("Scientific calculator keypad. Ctrl+K opens the keyboard-accessible key list.");
         rebuildKeys();
         // Windows wheel navigation stands in for Android's vertical LCD swipes.
         // Limit work to visible LCD screens; a wheel over physical keys is inert.
@@ -115,7 +121,8 @@ public final class PhysicalFacePanel extends JPanel {
         });
         addMouseListener(new MouseAdapter(){
             @Override public void mousePressed(MouseEvent e){
-                pendingKey=null;
+                if(!javax.swing.SwingUtilities.isLeftMouseButton(e)&&(studioSkin||e.getButton()!=MouseEvent.NOBUTTON))return;
+                pendingKey=null;pendingPad=null;
                 FaceTransform t=faceTransform();
                 float mx=t.logicalX(e.getX()),my=t.logicalY(e.getY());
                 if(mx<0||my<0||mx>FACE_W||my>FACE_H)return;
@@ -135,22 +142,40 @@ public final class PhysicalFacePanel extends JPanel {
                         }
                         return;
                     }
-                    if(overlayTitle!=null&&!esModeGrid&&!homeInfo){
-                        int at=LcdTouchMap.menuRow((int)my,overlaySelection,overlayItems.length,false);
+                    if(esModeGrid){
+                        int row=(int)Math.floor((my-107)/30f);
+                        if(row>=0&&row<4&&mx>=38&&mx<383)
+                            action.accept("LCD_MENU_PICK:"+(2*row+(mx>=208?1:0)));
+                        return;
+                    }
+                    if(overlayTitle!=null&&!homeInfo){
+                        int at=physicalCW()?CwLcdPolicy.rowAt((int)mx,(int)my,overlaySelection,overlayItems.length):LcdTouchMap.menuRow((int)my,overlaySelection,overlayItems.length,false);
                         if(at>=0){action.accept("LCD_MENU_PICK:"+at);return;}
                         // A header/footer tap must not execute a highlighted entry.
                         return;
                     }
                     if(hardwareView!=null){
+                        if(physicalCW()&&"base-error".equals(hardwareView.footer)){
+                            if(my>=218&&my<248&&mx>=38&&mx<378)action.accept("BACK");
+                            return;
+                        }
+                        if(GraphKeypadEditor.TITLE.equals(hardwareView.title)){
+                            int field=((int)my-136)/17;
+                            if(my>=136&&field<hardwareView.lines.length)action.accept("GRAPH_FIELD:"+field);
+                            return;
+                        }
                         if(hardwareView.menu){
-                            int at=LcdTouchMap.menuRow((int)my,hardwareView.selected,hardwareView.lines.length,true);
+                            int at=physicalCW()?CwLcdPolicy.rowAt((int)mx,(int)my,hardwareView.selected,hardwareView.lines.length):
+                                isEsStatisticsMenu(hardwareView)?LcdTouchMap.esStatisticsMenuRow((int)mx,(int)my,hardwareView.lines.length):
+                                    esRegisterMenu(hardwareView)?esRegisterMenuAt(hardwareView,(int)mx,(int)my):
+                                    LcdTouchMap.menuRow((int)my,hardwareView.selected,hardwareView.lines.length,true);
                             if(at>=0){action.accept("LCD_MENU_PICK:"+at);return;}
                             return;
                         }
                         if(hardwareView.grid!=null){
                             HardwareModeSession.GridData table=hardwareView.grid;
                             if(model.cwLayout()&&"Table".equals(table.kind)){
-                                int col=LcdTouchMap.tableHeader((int)mx,(int)my,table);
+                                int col=LcdTouchMap.tableHeader((int)mx,(int)my,table,!model.enhanced());
                                 if(col>=0){action.accept("TABLE_HEADER:"+col);return;}
                             }
                             if("Ratio".equals(table.kind)){
@@ -170,7 +195,7 @@ public final class PhysicalFacePanel extends JPanel {
                                     action.accept("LCD_GRID_PICK:"+(table.firstRow+row)+":"+(table.firstColumn+col));return;
                                 }
                             }else{
-                                int[] cell=LcdTouchMap.cell((int)mx,(int)my,table);
+                                int[] cell=LcdTouchMap.cell((int)mx,(int)my,table,!model.enhanced());
                                 if(cell!=null){
                                     action.accept(("Table".equals(table.kind)?"TABLE_CELL:":"LCD_GRID_PICK:")+
                                         cell[0]+":"+cell[1]);return;
@@ -179,6 +204,10 @@ public final class PhysicalFacePanel extends JPanel {
                             return;
                         }
                         if(hardwareView.statisticsResults){
+                            if(physicalCW()){
+                                if(mx>=374)action.accept("PAGE_DOWN");
+                                return;
+                            }
                             int at=LcdTouchMap.statisticsResultRow((int)my,hardwareView.selected,hardwareView.lines.length);
                             if(at>=0)action.accept("LCD_STAT_RESULT:"+at);
                             else action.accept("STAT_RESULTS_NEXT");
@@ -192,33 +221,74 @@ public final class PhysicalFacePanel extends JPanel {
                             return;
                         }
                     }
+                    if(physicalCW()&&model.errorState()!=null){
+                        if(my>=218&&my<248&&mx>=38&&mx<378)action.accept("BACK");
+                        return;
+                    }
                     action.accept("LCD");return;
                 }
                 // Central REPLAY / cursor pad, same hit box as the Android drawing.
                 if(mx>=148&&mx<=280&&my>=270&&my<=365){
-                    if(my<299)action.accept("UP");
-                    else if(my>336)action.accept("DOWN");
-                    else if(mx<188)action.accept("LEFT");
-                    else if(mx>239)action.accept("RIGHT");
-                    else action.accept("OK");
+                    String dir=studioSkin?studioPadAction(mx,my):padAction(mx,my);
+                    if(studioSkin){
+                        if(!insideStudioPad(mx,my))return;
+                        pendingPad=dir;repaint();
+                    }
+                    else action.accept(dir);
                     return;
                 }
                 for(PhysicalKey key:keys)if(key.contains(mx,my)){
-                    pendingKey=key;pendingX=mx;pendingY=my;return;
+                    pendingKey=key;pendingX=mx;pendingY=my;pressedAt=e.getWhen();repaint();return;
                 }
-                if(my<65)action.accept("HEADER");
+                if(!studioSkin&&my<65)action.accept("HEADER");
             }
             @Override public void mouseReleased(MouseEvent e){
+                if(!javax.swing.SwingUtilities.isLeftMouseButton(e)&&(studioSkin||e.getButton()!=MouseEvent.NOBUTTON))return;
                 PhysicalKey key=pendingKey;pendingKey=null;
-                if(key==null)return;
+                String pad=pendingPad;pendingPad=null;repaint();
+                if(key==null&&pad==null)return;
                 FaceTransform t=faceTransform();
                 float mx=t.logicalX(e.getX()),my=t.logicalY(e.getY());
+                if(pad!=null){if(insideStudioPad(mx,my)&&pad.equals(studioPadAction(mx,my)))action.accept(pad);return;}
                 String released="";
                 for(PhysicalKey other:keys)if(other.contains(mx,my)){released=other.action;break;}
-                if(PhysicalTouchPolicy.acceptKey(key.action,released,pendingX,pendingY,mx,my))
+                if(PhysicalTouchPolicy.acceptKey(key.action,released,pendingX,pendingY,mx,my)){
+                    if(studioSkin&&physicalCW()&&!model.isPowered()&&"ON".equals(key.action)&&
+                            e.getWhen()-pressedAt<CW_POWER_HOLD_MS)return;
                     action.accept(key.action);
+                }
             }
         });
+    }
+    @Override public String getToolTipText(MouseEvent e){
+        FaceTransform t=faceTransform();
+        float x=t.logicalX(e.getX()),y=t.logicalY(e.getY());
+        for(var key:keys)if(key.contains(x,y)){
+            String tip=physicalCW()&&"ON".equals(key.action)?"ON: hold briefly when off (or press F5)":key.action;
+            if(!key.shifted.isEmpty())tip+="  |  SHIFT: "+key.shifted;
+            if(!key.alpha.isEmpty())tip+="  |  ALPHA: "+key.alpha;
+            return tip;
+        }
+        if(studioSkin&&physicalCW()&&x>=341&&x<395&&y>=274&&y<367)
+            return y<320?"Page up":"Page down";
+        if(insideStudioPad(x,y))return switch(studioPadAction(x,y)){
+            case "UP" -> "Previous item or calculation";case "DOWN" -> "Next item or calculation";
+            case "LEFT" -> "Move left / edit";case "RIGHT" -> "Move right / edit";default -> "OK / REPLAY";};
+        return null;
+    }
+    private static boolean insideStudioPad(float x,float y){
+        double nx=(x-216)/45,ny=(y-317)/47;return nx*nx+ny*ny<=1;
+    }
+    private static String studioPadAction(float x,float y){
+        double nx=(x-216)/22,ny=(y-317)/22;
+        if(nx*nx+ny*ny<=1)return "OK";
+        double dx=(x-216)/45,dy=(y-317)/47;
+        return Math.abs(dx)>Math.abs(dy)?(dx<0?"LEFT":"RIGHT"):(dy<0?"UP":"DOWN");
+    }
+    private static String padAction(float x,float y){
+        if(x<148||x>280||y<270||y>365)return "";
+        if(y<299)return "UP";if(y>336)return "DOWN";
+        if(x<188)return "LEFT";if(x>239)return "RIGHT";return "OK";
     }
     public List<PhysicalKey> physicalKeys(){return java.util.Collections.unmodifiableList(keys);}
     public void setTypeScale(float scale){typeScale=Math.max(.85f,Math.min(1.40f,scale));repaint();}
@@ -260,6 +330,12 @@ public final class PhysicalFacePanel extends JPanel {
         if(id.equals("BACK"))printed="↶";
         if(id.equals("SHIFT")&&cw)printed="⇧";
         if(id.equals("DEL")&&cw)printed="⌫";
+        if(studioSkin)printed=switch(id){
+            case "SETTINGS" -> "SETTINGS";case "CATALOG" -> "CATALOG";case "VARIABLE" -> "VARIABLE";
+            case "BACK" -> "BACK";case "DEL" -> "DEL";case "SHIFT" -> "SHIFT";
+            case "PAGE_UP" -> "⇈";case "PAGE_DOWN" -> "⇊";
+            case "a b/c" -> "▭/▭";case "(-)" -> "(−)";case "log□" -> "logₐ";
+            default -> printed;};
         keys.add(new PhysicalKey(id,printed,shift,alpha,x,y,w,h,light));
     }
     private void row(String[] names,int y,int start,int width,int h,int gap,boolean light){
@@ -279,7 +355,10 @@ public final class PhysicalFacePanel extends JPanel {
         keys.clear();
         if(model.cwLayout()){
             key("ON",24,277,49,37,false);key("HOME",86,277,50,37,false);
-            key("SETTINGS",24,326,49,38,false);key("BACK",86,326,50,38,false);
+            key("SETTINGS",24,326,54,38,false);key("BACK",86,326,50,38,false);
+            if(studioSkin&&physicalCW()){
+                key("PAGE_UP",341,274,54,45,false);key("PAGE_DOWN",341,320,54,45,false);
+            }
             key("SHIFT",22,380,51,43,false);key("VARIABLE",83,380,53,43,false);
             key("FUNCTION",145,380,54,43,false);key("CATALOG",281,380,57,43,false);
             key("TOOLS",347,380,52,43,false);
@@ -290,7 +369,7 @@ public final class PhysicalFacePanel extends JPanel {
             key("SHIFT",22,286,58,46,false);key("ALPHA",90,286,58,46,false);
             key("MODE",284,286,54,46,false);key("ON",349,286,48,46,false);
             int gap=6,w=(370-gap*5)/6;
-            String[] top={"CALC","∫","d/dx","log□"};int[] cols={0,1,4,5};
+            String[] top={"CALC","∫",studioSkin?"x⁻¹":"d/dx","log□"};int[] cols={0,1,4,5};
             for(int i=0;i<top.length;i++)key(top[i],25+cols[i]*(w+gap),353,w,43,true);
             row(new String[]{"a b/c","√","x²","xʸ","log","ln"},411,25,370,45,6,true);
             row(new String[]{"(-)","°′″","hyp","sin","cos","tan"},470,25,370,45,6,true);
@@ -304,7 +383,7 @@ public final class PhysicalFacePanel extends JPanel {
         g.setRenderingHint(RenderingHints.KEY_ANTIALIASING,RenderingHints.VALUE_ANTIALIAS_ON);
         g.setRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING,RenderingHints.VALUE_TEXT_ANTIALIAS_ON);
         FaceTransform t=faceTransform();
-        g.translate(t.offsetX(),t.offsetY());g.scale(t.scale(),t.scale());
+        g.translate(t.offsetX(),t.offsetY());g.scale(t.scale(),t.scaleY());
         drawBody(g);drawLCD(g);drawCursorPad(g);
         for(PhysicalKey k:keys)drawKey(g,k);
         g.dispose();
@@ -340,9 +419,33 @@ public final class PhysicalFacePanel extends JPanel {
         }
         g.drawString(render,right?x-fm.stringWidth(render):x,base);
     }
+    private boolean physicalCW(){return model.profile()==DesktopModel.Profile.CW;}
+    /** Numeric lines must never use the label ellipsis path. Fit the complete
+     * pre-paged line to the viewport, including at enlarged type scale. */
+    private void numericLine(Graphics2D g,String value,int x,int baseline,int maxWidth,int fontSize,boolean right){
+        if(value==null||value.isEmpty())return;
+        Font f=new Font(Font.MONOSPACED,Font.PLAIN,1).deriveFont(Math.max(9f,fontSize*typeScale));
+        float width=g.getFontMetrics(f).stringWidth(value);
+        if(width>maxWidth)f=f.deriveFont(f.getSize2D()*maxWidth/(width+2f));
+        while(g.getFontMetrics(f).stringWidth(value)>maxWidth&&f.getSize2D()>1f)f=f.deriveFont(f.getSize2D()*.98f);
+        g.setFont(f);g.setColor(INK);
+        g.drawString(value,right?x-g.getFontMetrics().stringWidth(value):x,baseline);
+    }
+    private void blankCwCaret(Graphics2D g,int x,int y){stroke(g,INK,1.6f);g.drawLine(x,y,x,y+21);}
     private void drawBody(Graphics2D g){
         boolean cw=model.cwLayout();
-        Color shell=cw?SHELL_CW:SHELL_ES;
+        if(studioSkin){
+            StudioTheme.body(g,6,5,408,859,29);
+            text(g,"ArcMath",31,43,27,WHITE,true,false);
+            text(g,model.enhanced()?"ADVANCED  /  CONSOLE":cw?"SCIENTIFIC  /  MENU":"SCIENTIFIC  /  CLASSIC",32,60,10,StudioTheme.MUTED,true,false);
+            if(!model.enhanced())StudioTheme.solar(g,286,29,101,24);
+            else text(g,"NATURAL DISPLAY",335,46,10,StudioTheme.MUTED,false,true);
+            for(int x:new int[]{22,395}){
+                fill(g,new Color(114,122,121),x,844,4,5,4);
+                stroke(g,new Color(37,42,43),.7f);g.drawLine(x+1,845,x+3,848);
+            }
+            return;
+        }
         fill(g,new Color(8,10,13),3,3,414,869,40);
         // Soft satin housing and inner bevel emulate the full-screen Android APK face.
         g.setPaint(new GradientPaint(10,10,cw?new Color(53,57,62):new Color(137,148,164),
@@ -365,8 +468,8 @@ public final class PhysicalFacePanel extends JPanel {
         boolean cw=model.cwLayout();
         fill(g,new Color(7,11,12),21,71,378,197,10);
         fill(g,new Color(95,111,105),25,75,370,184,5);
-        g.setPaint(new GradientPaint(30,78,cw?new Color(225,231,220):new Color(205,220,196),
-                   390,255,cw?LCD_CW:LCD_ES));
+        g.setPaint(new GradientPaint(30,78,studioSkin?new Color(205,219,193):cw?new Color(225,231,220):new Color(205,220,196),
+                   390,255,studioSkin?StudioTheme.LCD:cw?LCD_CW:LCD_ES));
         g.fillRoundRect(28,78,364,178,3,3);
         stroke(g,new Color(126,147,136),.8f);g.drawRoundRect(29,79,362,176,3,3);
         g.setClip(31,80,357,174);
@@ -374,8 +477,8 @@ public final class PhysicalFacePanel extends JPanel {
         String status= model.shift()?"S ":"";
         if(model.alpha())status+="A ";
         if(cw){
-            List<String> flags=CwLcdIndicators.visible(model.shift(),true,model.angle().name(),model.format().mode(),false,
-                        false,!model.history().isEmpty(),false);
+            List<String> flags=CwLcdIndicators.visible(model.shift(),model.naturalInput(),model.angle().name(),model.format().mode(),
+                        model.engineeringSymbols(),false,model.replayPrevious()||!model.history().isEmpty(),model.replayNext());
             StringBuilder sb=new StringBuilder();
             for(String item:flags){if(sb.length()>0)sb.append("  ");sb.append(item.equals("MATH_IO")?"√□":item);}
             status=sb.toString();
@@ -383,6 +486,7 @@ public final class PhysicalFacePanel extends JPanel {
             String mode=model.mode();
             boolean linear=java.util.Set.of("STAT","BASE-N","MATRIX","VECTOR").contains(mode);
             status+=(model.naturalInput()&&!linear?"Math  ":"")+model.angle()+"  "+(mode.equals("MATRIX")?"MAT":mode.equals("VECTOR")?"VCT":mode);
+            if(model.replayPrevious())status+="  ▲";if(model.replayNext())status+="  ▼";
         }
         lcdText(g,status,37,100,342,13,false);
         stroke(g,new Color(133,151,139),.65f);g.drawLine(36,106,383,106);
@@ -391,11 +495,12 @@ public final class PhysicalFacePanel extends JPanel {
         if(overlayTitle!=null){if(homeGrid)drawHomeGrid(g);else if(esModeGrid)drawEsModeGrid(g);else if(homeInfo)drawHomeInfo(g);else drawOverlay(g);g.setClip(null);return;}
         if(hardwareView!=null){drawHardwareView(g);g.setClip(null);return;}
         if(workspaceTitle!=null){drawWorkspacePreview(g);g.setClip(null);return;}
+        if(physicalCW()&&model.errorState()!=null){drawCwError(g,model.errorState().label());g.setClip(null);return;}
         String expr=model.lcdInput();
         if(!model.enhanced())expr=expr.replace("*","×").replace("/","÷");
         if(expr.isEmpty()&&!model.showingResult()){
-            lcdText(g,model.mode(),42,137,320,16,false);
-            lcdText(g,"_",42,172,320,19,false);
+            if(physicalCW())blankCwCaret(g,42,119);
+            else{lcdText(g,model.mode(),42,137,320,16,false);lcdText(g,"_",42,172,320,19,false);}
         }else{
             int max=Math.max(8,(int)(335.0/(12.0*typeScale)));
             int count=expr.codePointCount(0,expr.length());
@@ -406,19 +511,38 @@ public final class PhysicalFacePanel extends JPanel {
             if(!model.showingResult()){
                 if(!structured)lcdText(g,"▏",50,177,330,17,false);
             }else if(!drawNaturalResult(g,model.fullResult())){
-                LcdTextViewport.Page page=model.page(20,2);
-                lcdText(g,page.lines[0],38,187,346,21,false);
-                lcdText(g,page.lines[1],38,213,346,21,false);
-                if(page.pages>1)lcdText(g,"◀  result "+(page.index+1)+" / "+page.pages+"  ▶",40,242,329,12,false);
+                if(physicalCW()){
+                    LcdTextViewport.Page page=model.cwResultPage();
+                    if(page.lines[1].isEmpty())numericLine(g,page.lines[0],374,231,334,23,true);
+                    else{numericLine(g,page.lines[0],374,198,334,21,true);numericLine(g,page.lines[1],374,231,334,21,true);}
+                    if(page.pages>1)lcdText(g,(page.hasPrevious?"◀ ":"")+(page.index+1)+"/"+page.pages+(page.hasNext?" ▶":""),40,250,329,11,false);
+                }else{
+                    LcdTextViewport.Page page=model.page(20,2);
+                    if(studioSkin){
+                        if(page.lines[1].isEmpty())numericLine(g,page.lines[0],374,226,334,26,true);
+                        else{numericLine(g,page.lines[0],374,191,334,21,true);numericLine(g,page.lines[1],374,224,334,21,true);}
+                    }else{
+                        lcdText(g,page.lines[0],38,187,346,21,false);
+                        lcdText(g,page.lines[1],38,213,346,21,false);
+                    }
+                    if(page.pages>1)lcdText(g,"◀  result "+(page.index+1)+" / "+page.pages+"  ▶",40,242,329,12,false);
+                }
             }
         }
-        if(!model.status().isEmpty()){
+        if(!physicalCW()&&!model.status().isEmpty()){
             // Keep the mode hint at the bottom, independent of permanent LCD flags.
             lcdText(g,model.mode(),377,243,135,11,true);
         }
         g.setClip(null);
     }
 
+    private void drawCwError(Graphics2D g,String label){
+        lcdText(g,label,40,133,334,22,false);
+        stroke(g,INK,2f);int[] xs={210,186,234},ys={150,195,195};g.drawPolygon(xs,ys,3);
+        g.drawLine(210,164,210,181);g.fillOval(208,186,4,4);
+        fill(g,new Color(49,66,55),38,218,340,30,0);
+        lcdText(g,"Back",47,239,320,18,false,WHITE);
+    }
     private boolean drawNaturalInput(Graphics2D g){
         try{
             var plan=model.showingResult()?com.novacalc.app.math.NaturalMathLayout.layoutResult(model.input(),22f):
@@ -439,6 +563,14 @@ public final class PhysicalFacePanel extends JPanel {
      * radical/pi glyph rules occupy the same LCD result region. Purely visual;
      * all underlying answer digits remain in the shared math model. */
     private boolean drawNaturalResult(Graphics2D g,String value){
+        if(physicalCW()&&value!=null&&value.matches("[−-]?[0-9][0-9.,]*E[+-]?[0-9]+")){
+            int e=value.indexOf('E');String mantissa=value.substring(0,e)+"×10";
+            String exponent=value.substring(e+1);
+            try{exponent=Integer.toString(Integer.parseInt(exponent));}catch(NumberFormatException ignored){}
+            Font main=new Font(Font.MONOSPACED,Font.PLAIN,23),small=new Font(Font.MONOSPACED,Font.PLAIN,15);
+            int mw=g.getFontMetrics(main).stringWidth(mantissa),ew=g.getFontMetrics(small).stringWidth(exponent);
+            if(mw+ew<=334){g.setFont(main);g.setColor(INK);g.drawString(mantissa,374-mw-ew,231);g.setFont(small);g.drawString(exponent,374-ew,214);return true;}
+        }
         if(!model.naturalOutput()||value==null||value.length()>45||
             value.startsWith("ERROR")||value.indexOf('\n')>=0)return false;
         if(value.matches("[−-]?[0-9]+(?: [0-9]+)?/[0-9]+")){
@@ -495,10 +627,57 @@ public final class PhysicalFacePanel extends JPanel {
         if(v.grid!=null){drawAndroidStyleGrid(g,v);return;}
         if(v.menu){drawAndroidStyleMenu(g,v);return;}
         if(v.statisticsResults){drawAndroidStyleStatsResults(g,v);return;}
+        if(!model.enhanced()&&v.title.equals("STAT • Calculation")){drawStatisticsCalc(g,v);return;}
+        if(!model.enhanced()&&v.resultPage){drawModeAnswer(g,v);return;}
+        if(physicalCW()&&v.selected>=0&&v.lines.length>1&&v.lines[v.lines.length-1].replace("[","").replace("]","").equals("Execute")){
+            drawParameterSheet(g,v);return;
+        }
+        if(!model.enhanced()&&v.lines.length==1&&v.selected==0&&
+                (v.title.equals("ES • TABLE")||v.title.startsWith("TABLE • x(")||v.title.equals("SOLVER • Equation"))){
+            drawModePrompt(g,v);return;
+        }
+        if(model.cwLayout()&&!model.enhanced()&&v.lines.length==1&&v.selected==0&&
+                (v.title.equals("Define f(x)")||v.title.equals("Define g(x)"))){
+            drawFunctionDefinition(g,v);return;
+        }
+        if(physicalCW()&&v.title.startsWith("BASE-N • ")&&!v.menu&&v.lines.length==2){
+            String value=v.lines[1];
+            lcdText(g,com.novacalc.app.math.BaseNLcdLayout.radixHeading(v.title,true),38,127,342,17,false);
+            if("base-error".equals(v.footer)){drawCwError(g,value);return;}
+            if("base-idle".equals(v.footer)){
+                blankCwCaret(g,42,143);lcdText(g,"Press FORMAT to change format",40,237,340,15,false);return;
+            }
+            if("base-edit".equals(v.footer)){numericLine(g,v.lines[0].replace("*","×").replace("/","÷")+"│",40,163,340,18,false);return;}
+            if(!v.lines[0].isEmpty())numericLine(g,v.lines[0].replace("*","×").replace("/","÷"),40,163,340,18,false);
+            if(value.matches("[01]{32}")&&com.novacalc.app.math.BaseNLcdLayout.binaryMode(v.title)){
+                String[] rows=com.novacalc.app.math.BaseNLcdLayout.binaryRows(value);
+                numericLine(g,rows[0],374,194,334,21,true);numericLine(g,rows[1],374,231,334,21,true);
+            }else numericLine(g,value,374,231,334,23,true);
+            return;
+        }
+        if(GraphKeypadEditor.TITLE.equals(v.title)){
+            lcdText(g,"GRAPH INPUT",38,122,342,15,false);
+            for(int i=0;i<v.lines.length;i++){
+                int y=136+17*i;
+                if(v.selected==i)fill(g,new Color(123,153,134),36,y,347,17,2);
+                lcdText(g,v.lines[i],40,y+13,339,13,false);
+            }
+            lcdText(g,v.footer,381,252,340,10,true);
+            return;
+        }
         if(v.title.startsWith("BASE-N • ")&&!v.menu&&v.lines.length==2){
             lcdText(g,v.title,38,122,342,13,false);
             lcdText(g,v.lines[0],40,164,340,20,false);
             lcdText(g,v.lines[1],379,222,340,24,true);
+            return;
+        }
+        if(physicalCW()&&(v.title.equals("MATRIX")||v.title.equals("VECTOR"))&&v.lines.length==2&&v.lines[0].startsWith("Press VARIABLE")){
+            blankCwCaret(g,42,122);lcdText(g,"Press TOOLS to define a "+(v.title.equals("MATRIX")?"matrix":"vector"),40,237,340,14,false);return;
+        }
+        if(!model.enhanced()&&v.lines.length==2&&(v.title.equals("MATRIX")||v.title.equals("VECTOR"))&&v.lines[0].contains("│")){
+            numericLine(g,lcdExpression(v.lines[0]),40,131,334,21,false);
+            if(!model.cwLayout())numericLine(g,"0",374,246,334,24,true);
+            if(!v.footer.isBlank())lcdText(g,v.footer,374,231,334,14,true);
             return;
         }
         lcdText(g,v.title,38,122,342,15,false);
@@ -519,7 +698,156 @@ public final class PhysicalFacePanel extends JPanel {
             lcdText(g,str,41,y,340,fontSize,false);
         }
         if(v.lines.length>visible)lcdText(g,"▲ "+(v.selected+1)+"/"+v.lines.length+" ▼",38,247,90,10,false);
-        lcdText(g,v.footer,379,250,342,11,true);
+        lcdText(g,v.footer,379,250,v.lines.length>visible?247:342,11,true);
+    }
+    private static final String SUPER="⁰¹²³⁴⁵⁶⁷⁸⁹";
+    private static String lcdNumber(String value){
+        if(!value.matches("[−-]?[0-9][0-9.,]*[Ee][+-]?[0-9]+"))return value.replace('-', '−');
+        int at=Math.max(value.indexOf('E'),value.indexOf('e'));
+        try{
+            String exponent=Integer.toString(Integer.parseInt(value.substring(at+1)));
+            StringBuilder shown=new StringBuilder(value.substring(0,at).replace('-', '−')).append("×10");
+            for(char c:exponent.toCharArray())shown.append(c=='-'?'⁻':SUPER.charAt(c-'0'));
+            return shown.toString();
+        }catch(NumberFormatException e){return value;}
+    }
+    private static String lcdExpression(String value){
+        return value.replace("meanX","x̄").replace("meanY","ȳ").replace("sumX2Y","Σx²y")
+            .replace("sumXY","Σxy").replace("sumX2","Σx²").replace("sumX3","Σx³").replace("sumX4","Σx⁴")
+            .replace("sumX","Σx").replace("sumY2","Σy²").replace("sumY","Σy")
+            .replace("sigma2X","σ²x").replace("sigma2Y","σ²y").replace("sigmaX","σx").replace("sigmaY","σy")
+            .replace("s2X","s²x").replace("s2Y","s²y").replace("regA","A").replace("regB","B")
+            .replace("regC","C").replace("regR","r").replace("ans","Ans")
+            .replace("sqrt(","√(").replace("^2","²").replace("^3","³")
+            .replace("statt(","t(").replaceAll("(?<=\\d)E(?=[+−-]?\\d|▏)","ᴇ").replace('*','×').replace('/','÷').replace('-','−');
+    }
+    private void drawParameterSheet(Graphics2D g,HardwareModeSession.View v){
+        boolean range=v.title.equals("TABLE • Range");
+        lcdText(g,range?"Table Range":v.title,40,124,335,15,false);
+        int step=range?29:22;
+        int start=range&&v.selected>=3?1:0;
+        for(int i=start;i<Math.min(v.lines.length,start+(range?3:5));i++){
+            String row=v.lines[i];int split=row.indexOf(": ");
+            int y=range?154+(i-start)*step:146+i*step;
+            boolean selected=i==v.selected;
+            if(split<0){
+                if(selected)fill(g,new Color(49,66,55),38,y-18,340,25,0);
+                lcdText(g,"▷Execute",43,y,330,17,false,selected?WHITE:INK);
+                continue;
+            }
+            lcdText(g,row.substring(0,split)+(range?" :":""),43,y,108,range?18:14,false);
+            if(selected)fill(g,new Color(162,187,166),144,y-16,233,20,1);
+            numericLine(g,lcdExpression(row.substring(split+2)),range?149:369,y,218,range?18:16,!range);
+        }
+        if(v.footer.startsWith("ERROR"))lcdText(g,v.footer,376,252,332,10,true);
+    }
+    private void drawModePrompt(Graphics2D g,HardwareModeSession.View v){
+        String row=v.lines[0];int split=row.indexOf(": ");
+        String label=split<0?v.title:row.substring(0,split);
+        String value=split<0?row:row.substring(split+2);
+        String prefix=label.equals("f(x)")?(model.cwLayout()?"f(x)=":"f(X)="):label.equals("x value")?"x=":label;
+        if(prefix.endsWith("=")){
+            int rawCaret=value.indexOf('▏');
+            String raw=value.replace("▏","");
+            if(!(model.naturalInput()&&drawModeNaturalInput(g,prefix,raw,rawCaret)))
+                numericLine(g,prefix+lcdExpression(value),40,151,334,20,false);
+        }else{
+            lcdText(g,prefix,40,132,336,17,false);
+            numericLine(g,lcdExpression(value),374,190,333,23,true);
+        }
+        if(v.footer.startsWith("ERROR"))lcdText(g,v.footer,376,249,336,11,true);
+    }
+    private boolean drawModeNaturalInput(Graphics2D g,String prefix,String raw,int caret){
+        try{
+            var input=FunctionDefinitionLayout.prepare(prefix,raw,Math.max(0,caret));
+            var plan=com.novacalc.app.math.NaturalMathLayout.layout(input.source(),input.caret(),24f);
+            float factor=Math.min(1f,Math.min(332f/Math.max(1,plan.width),80f/Math.max(1,plan.bottom-plan.top)));
+            if(factor<.5f)return false;
+            Graphics2D c=(Graphics2D)g.create();
+            try{
+                c.clipRect(37,111,343,118);c.translate(40,126-plan.top*factor);c.scale(factor,factor);c.setColor(INK);
+                for(var glyph:plan.glyphs){c.setFont(new Font(Font.SANS_SERIF,Font.PLAIN,1).deriveFont(glyph.size));c.drawString(glyph.text.replace("*","×"),glyph.x,glyph.y);}
+                stroke(c,INK,1.4f);
+                for(var rule:plan.rules)c.draw(new java.awt.geom.Line2D.Float(rule.x1,rule.y1,rule.x2,rule.y2));
+            }finally{c.dispose();}
+            return true;
+        }catch(RuntimeException ignored){return false;}
+    }
+    private void drawStatisticsCalc(Graphics2D g,HardwareModeSession.View v){
+        if(physicalCW()&&v.footer.startsWith("stat-idle:")){
+            blankCwCaret(g,41,116);
+            lcdText(g,"Statistics",374,219,330,21,true);
+            lcdText(g,v.footer.substring("stat-idle:".length()),374,245,330,21,true);
+            return;
+        }
+        boolean previous=physicalCW()&&v.lines.length>=4;
+        if(previous){
+            numericLine(g,lcdExpression(v.lines[2]),40,133,337,19,false);
+            numericLine(g,lcdNumber(v.lines[3]),374,159,334,19,true);
+        }
+        if(v.lines.length>0)numericLine(g,lcdExpression(v.lines[0]),40,previous?189:144,337,20,false);
+        if(v.lines.length>1){
+            String answer=v.lines[1].startsWith("= ")?v.lines[1].substring(2):v.lines[1];
+            if(physicalCW())numericLine(g,lcdNumber(answer),374,previous?216:171,334,20,true);
+            else if(!drawNaturalResult(g,answer))numericLine(g,lcdNumber(answer),374,231,334,24,true);
+        }
+        if(v.footer.startsWith("ERROR"))lcdText(g,v.footer,376,250,338,11,true);
+    }
+    private void drawModeAnswer(Graphics2D g,HardwareModeSession.View v){
+        if(v.lines.length==0)return;
+        String last=v.lines[v.lines.length-1];
+        int eq=last.indexOf(" = ");
+        String label=eq>=0?last.substring(0,eq)+"=":"";
+        String value=eq>=0?last.substring(eq+3):last;
+        if(v.lines.length>1){
+            if(!v.title.startsWith("SOLVER"))lcdText(g,v.lines[0],40,126,334,14,false);
+            if(v.title.startsWith("SOLVER")){
+                // The root and L−R residual occupy separate rows; neither is footer text.
+                int first=v.lines[0].indexOf(" = ");
+                if(first>=0){
+                    lcdText(g,v.lines[0].substring(0,first)+"=",41,144,98,17,false);
+                    numericLine(g,lcdNumber(v.lines[0].substring(first+3)),374,166,250,21,true);
+                }
+                lcdText(g,label.replace('-', '−'),41,201,104,16,false);
+                numericLine(g,lcdNumber(value),374,229,285,21,true);
+                return;
+            }
+        }
+        if(value.matches("(?i).*(?:error|no solution|infinite solution|no local|no real roots).*")&&label.isEmpty()){
+            lcdText(g,value,42,160,330,19,false);
+        }else{
+            lcdText(g,label.isEmpty()&&(v.title.equals("VctAns")||v.title.equals("AVAILABLE MEMORY"))?v.title:label,41,v.lines.length>1?149:130,330,17,false);
+            if(!drawNaturalResult(g,value))numericLine(g,lcdNumber(value),374,231,334,23,true);
+        }
+        if(v.footer.matches("^[0-9]+ / [2-9][0-9]*.*"))
+            lcdText(g,v.footer.substring(0,v.footer.indexOf("  ")),42,252,120,10,false);
+    }
+    /** Physical CW function registration: equation prefix, natural input and real caret,
+     * not the generic desktop parameter-form highlight. */
+    private void drawFunctionDefinition(Graphics2D g,HardwareModeSession.View v){
+        String raw=v.lines[0];int colon=raw.indexOf(": ");
+        raw=colon<0?raw:raw.substring(colon+2);
+        int cursor=raw.indexOf('▏');if(cursor<0)cursor=raw.length();
+        String expression=raw.replace("▏","");
+        String prefix=v.title.equals("Define f(x)")?"f(x)=":"g(x)=";
+        if(model.naturalInput()){
+            try{
+                FunctionDefinitionLayout.Input display=FunctionDefinitionLayout.prepare(prefix,expression,cursor);
+                var plan=com.novacalc.app.math.NaturalMathLayout.layout(display.source(),display.caret(),26f);
+                float scale=Math.min(1f,Math.min(338f/Math.max(1,plan.width),91f/Math.max(1,plan.bottom-plan.top)));
+                if(scale>=.55f){
+                    Graphics2D child=(Graphics2D)g.create();
+                    try{child.clipRect(37,110,342,125);child.translate(40,116-plan.top*scale);child.scale(scale,scale);child.setColor(INK);
+                        for(var glyph:plan.glyphs){child.setFont(new Font(Font.SANS_SERIF,Font.PLAIN,1).deriveFont(glyph.size));child.drawString(glyph.text.replace("*","×"),glyph.x,glyph.y);}
+                        stroke(child,INK,1.4f);for(var rule:plan.rules)child.draw(new java.awt.geom.Line2D.Float(rule.x1,rule.y1,rule.x2,rule.y2));
+                    }finally{child.dispose();}
+                    if(v.footer.startsWith("ERROR"))lcdText(g,v.footer,379,250,342,11,true);
+                    return;
+                }
+            }catch(RuntimeException ignored){/* keep linear editable fallback */}
+        }
+        lcdText(g,prefix+expression.substring(0,cursor)+"▏"+expression.substring(cursor),40,153,340,21,false);
+        if(v.footer.startsWith("ERROR"))lcdText(g,v.footer,379,250,342,11,true);
     }
     /** Android-style column/cell geometry for Table, STAT, Spreadsheet,
      * Distribution, coefficient editors and Math Box. Data comes directly from
@@ -528,19 +856,21 @@ public final class PhysicalFacePanel extends JPanel {
         HardwareModeSession.GridData t=view.grid;
         if(t.kind.equals("Ratio")){drawAndroidRatio(g,view);return;}
         if(t.kind.equals("Equation")){drawAndroidEquation(g,view);return;}
+        if(LcdTouchMap.registerGrid(t,!model.enhanced())){drawPhysicalRegisterGrid(g,view);return;}
+        if(LcdTouchMap.compactPhysicalData(t,!model.enhanced())){drawPhysicalDataGrid(g,view);return;}
         int cols=t.headings.length;
         if(cols==0)return;
         boolean sheet=t.kind.equals("Spreadsheet");
         boolean statistics=t.kind.equals("Statistics");
         boolean table=t.kind.equals("Table")||sheet;
-        int top=114,left=37,right=384,numW=sheet?23:26;
+        var grid=LcdTouchMap.dataGrid(t,false);
+        int left=grid.left(),numW=grid.index();
         int rowCount=t.values.length;
-        int rowH=statistics?12:Math.min(19,Math.max(8,78/Math.max(1,rowCount)));
-        int headerH=18,cellW=(right-left-numW)/cols;
+        int rowH=grid.row(),headerH=grid.heading(),cellW=grid.column();
         int gridRight=left+numW+cellW*cols;
         // Android model screens reserve the last LCD line for full selected value.
         lcdText(g,view.title,38,123,340,13,false);
-        int yTop=129;
+        int yTop=grid.top();
         // Android Statistics has unboxed, unshaded heading columns; unlike
         // Table and Spreadsheet its editor is not a spreadsheet-style grid.
         boolean physicalCwTable=t.kind.equals("Table")&&model.cwLayout()&&!model.enhanced();
@@ -566,7 +896,9 @@ public final class PhysicalFacePanel extends JPanel {
                     x+1,y+1,cellW-2,rowH-2,statistics?2:0);
                 String raw=t.values[row][col]==null?"":t.values[row][col];
                 String compact=raw.isEmpty()?((!model.enhanced()&&(statistics||t.kind.equals("Table")))?"":"·"):LcdTextViewport.compactCell(raw,Math.max(4,cellW/8));
-                lcdText(g,compact,x+4,y+rowH-3,cellW-7,rowH<13?9:raw.length()>9?10:12,false,
+                boolean numeric=(statistics||table||t.kind.equals("Distribution"))&&!raw.endsWith("│");
+                if(numeric)compact=lcdNumber(compact);
+                lcdText(g,compact,numeric?x+cellW-4:x+4,y+rowH-3,cellW-8,rowH<13?9:raw.length()>9?10:12,numeric,
                     statistics?INK:selected?WHITE:INK);
             }
         }
@@ -586,22 +918,87 @@ public final class PhysicalFacePanel extends JPanel {
         stroke(g,new Color(105,128,112),.65f);
         g.drawLine(37,statistics?237:235,383,statistics?237:235);
         String detail=t.selectedValue;
-        if("Table".equals(t.kind)&&(detail==null||detail.isEmpty())){
+        if(!physicalCwTable&&"Table".equals(t.kind)&&(detail==null||detail.isEmpty())){
             String heading=t.headings[t.selectedColumn-t.firstColumn];
             detail=t.selectedColumn==0?"Not Defined":heading+": Not Defined";
         }
-        if(physicalCwTable&&detail!=null&&detail.endsWith(":None")){
+        if(view.footer.startsWith("ERROR")){
+            lcdText(g,view.footer,378,250,337,11,true);
+        }else if(physicalCwTable&&detail!=null&&detail.endsWith(":None")){
             lcdText(g,detail,39,249,340,13,false);
-        }else if(statistics&&(detail==null||detail.length()<=11)){
+        }else if(statistics&&(detail==null||detail.isEmpty())){
             lcdText(g,model.cwLayout()?"EXE: results • TOOLS: edit":"AC: STAT Calc • SHIFT 1: menu",
                 379,250,342,10,true);
         }else{
             if(statistics)detail=t.headings[t.selectedColumn-t.firstColumn]+"="+detail;
             LcdTextViewport.Page page=LcdTextViewport.selectedValuePage(detail,32,Math.max(0,view.horizontalOffset));
-            lcdText(g,page.lines[0],374,249,327,12,true);
+            numericLine(g,lcdNumber(page.lines[0]),368,249,322,13,true);
             if(page.pages>1)lcdText(g,page.hasPrevious?"◀":"",39,248,12,9,false);
             if(page.pages>1)lcdText(g,page.hasNext?"▶":"",369,248,12,9,false);
         }
+    }
+    private void drawPhysicalRegisterGrid(Graphics2D g,HardwareModeSession.View v){
+        var t=v.grid;
+        var grid=LcdTouchMap.registerGridMetrics(t);
+        int n=t.headings.length,rows=t.values.length;
+        String label=t.context.split(" ")[0];
+        if(!physicalCW())label=label.endsWith("Ans")?"Ans":label.substring(label.length()-1);
+        lcdText(g,label+(physicalCW()?"=":""),40,122,334,15,false);
+        int left=grid.x(0)-5,right=grid.x(n)+2,top=grid.y(0),bottom=grid.y(rows)-2;
+        stroke(g,INK,2f);
+        g.drawLine(left,top,left,bottom);g.drawLine(left,top,left+6,top);g.drawLine(left,bottom,left+6,bottom);
+        g.drawLine(right,top,right,bottom);g.drawLine(right-6,top,right,top);g.drawLine(right-6,bottom,right,bottom);
+        for(int r=0;r<rows;r++)for(int c=0;c<n;c++){
+            int x=grid.x(c),y=grid.y(r);
+            boolean selected=t.selectedRow==t.firstRow+r&&t.selectedColumn==t.firstColumn+c;
+            String value=t.values[r][c]==null?"":t.values[r][c];
+            boolean editing=selected&&t.selectedValue.endsWith("│");
+            if(selected)fill(g,new Color(49,66,55),x+1,y+2,grid.column()-2,grid.row()-4,0);
+            if(!editing)lcdText(g,lcdNumber(com.novacalc.app.math.LcdNumericPreview.compactCell(value,8)),
+                x+grid.column()-4,y+grid.row()-7,grid.column()-7,16,true,selected?WHITE:INK);
+        }
+        if(v.footer.startsWith("ERROR")||v.footer.endsWith("ERROR"))
+            lcdText(g,v.footer,374,246,334,13,true);
+        else if(t.selectedValue.endsWith("│"))numericLine(g,lcdExpression(t.selectedValue),40,246,334,21,false);
+        else numericLine(g,lcdNumber(t.selectedValue),374,246,334,22,true);
+    }
+    /** Both real profiles use vertical rails, not spreadsheet boxes. The
+     * rails bound the row gutter and every data column even for empty cells. */
+    private void drawPhysicalDataGrid(Graphics2D g,HardwareModeSession.View v){
+        var t=v.grid;var grid=LcdTouchMap.dataGrid(t,true);
+        int visibleRows=physicalCW()?4:3;
+        int lastY=grid.y(visibleRows);
+        int count=t.headings.length;
+        Color reverse=new Color(49,66,55);
+        for(int col=0;col<count;col++){
+            int x=grid.x(col);
+            String label=t.headings[col];
+            if(!physicalCW())label=label.toUpperCase(java.util.Locale.ROOT);
+            text(g,label,x+grid.column()/2,grid.y(0)-5,13,INK,false,true);
+        }
+        boolean editing=t.selectedValue.contains("│");
+        for(int i=0;i<t.values.length;i++){
+            int row=t.firstRow+i,y=grid.y(i),b=y+grid.row()-5;
+            lcdText(g,Integer.toString(row+1),grid.x(0)-4,b,grid.index()-4,12,true);
+            for(int c=0;c<count;c++){
+                int x=grid.x(c);
+                boolean selected=row==t.selectedRow&&t.firstColumn+c==t.selectedColumn;
+                if(selected)fill(g,reverse,x+4,y+2,grid.column()-8,grid.row()-5,0);
+                String value=t.values[i][c];
+                if(value==null||value.contains("│"))value="";
+                if(!value.isEmpty()){
+                    String display=lcdNumber(com.novacalc.app.math.LcdNumericPreview.compactCell(value,physicalCW()?8:9));
+                    lcdText(g,display,x+grid.column()-6,b,grid.column()-12,13,true,selected?WHITE:INK);
+                }
+            }
+        }
+        stroke(g,INK,1.65f);
+        for(int col=0;col<=count;col++)g.drawLine(grid.x(col),grid.top(),grid.x(col),lastY);
+        String val=t.selectedValue;
+        if(v.footer.startsWith("ERROR"))lcdText(g,v.footer,374,247,334,11,true);
+        else if(editing)numericLine(g,lcdExpression(val),40,246,334,20,false);
+        else if(val.endsWith(":None"))lcdText(g,val,40,246,334,18,false);
+        else if(!val.isEmpty())numericLine(g,lcdNumber(val),374,247,334,22,true);
     }
     /** The CW Ratio editor uses the physical A:B=X:D (or A:B=C:X) line,
      * not a coefficient spreadsheet. The same editable CalculatorGrid owns values. */
@@ -648,7 +1045,7 @@ public final class PhysicalFacePanel extends JPanel {
             if(simultaneous)term=c==cols-1?"="+raw:(c==0?"":"+")+raw+symbols[Math.min(c,3)];
             else{
                 int power=cols-1-c;
-                term=(c==0?"":"+")+raw+(power==0?"":power==1?"x":"x"+power);
+                term=(c==0?"":"+")+raw+(power==0?"":power==1?"x":"x"+(physicalCW()?"²³⁴".substring(power-2,power-1):Integer.toString(power)));
             }
             term=term.replace("+-","−");
             lcdText(g,term,center-cellWidth/2+3,y,cellWidth-5,cols>=5?11:13,false);
@@ -657,24 +1054,97 @@ public final class PhysicalFacePanel extends JPanel {
             String suffix=inequality?CwCoefficientScreen.inequalitySuffix(t.context):"=0";
             lcdText(g,suffix,332,y0,49,15,false);
         }
-        lcdText(g,"EXE next / solve  ▲▼◀▶ coefficient",43,249,338,10,false);
+        if(!physicalCW())lcdText(g,"EXE next / solve  ▲▼◀▶ coefficient",43,249,338,10,false);
+    }
+    private void drawCwMenu(Graphics2D g,String title,String[] items,int selected,boolean[] children){
+        // Titles are retained only for parameter/setup screens. Ordinary CW
+        // category menus use the available LCD area for four readable rows.
+        boolean dimension=title.contains("MATRIX SIZE?")||title.contains("Dimension?");
+        if(dimension)lcdText(g,title.contains("MATRIX SIZE?")?"Matrix Size?":"Vector Dimension?",38,124,342,16,false);
+        int first=CwLcdPolicy.firstRow(selected,items.length);
+        int n=Math.min(CwLcdPolicy.MENU_ROWS,items.length);
+        for(int row=0;row<n;row++){
+            int at=first+row,top=CwLcdPolicy.MENU_TOP+row*CwLcdPolicy.MENU_STEP;
+            boolean on=at==selected;Color ink=on?WHITE:INK;
+            if(on)fill(g,new Color(49,66,55),CwLcdPolicy.MENU_LEFT,top,CwLcdPolicy.MENU_RIGHT-CwLcdPolicy.MENU_LEFT,CwLcdPolicy.MENU_STEP,0);
+            String label=items[at];
+            lcdText(g,label,46,top+20,310,17,false,ink);
+            if(at<children.length&&children[at])lcdText(g,"›",367,top+20,12,17,false,ink);
+        }
+        if(items.length>n){int travel=CwLcdPolicy.MENU_ROWS*CwLcdPolicy.MENU_STEP;
+            int thumb=Math.max(7,travel*n/items.length);
+            fill(g,new Color(105,124,112),382,CwLcdPolicy.MENU_TOP+(travel-thumb)*first/(items.length-n),3,thumb,0);
+        }
+    }
+    private boolean isEsStatisticsMenu(HardwareModeSession.View v){
+        return !model.cwLayout()&&v.menu&&(v.title.startsWith("STAT •")||v.title.equals("SHIFT 1 • STAT"));
+    }
+    private void drawEsStatisticsMenu(Graphics2D g,HardwareModeSession.View v){
+        String[] types={"1-VAR","A+BX","_+CX²","ln X","e^X","A·B^X","A·X^B","1/X"};
+        boolean models=v.title.equals("STAT • Type");
+        for(int i=0;i<Math.min(8,v.lines.length);i++){
+            int x=i%2==0?42:213,y=136+31*(i/2);
+            String name=models?types[i]:v.lines[i];
+            lcdText(g,(i+1)+":"+name,x,y,163,19,false);
+        }
+    }
+    private boolean esRegisterMenu(HardwareModeSession.View v){
+        return !model.cwLayout()&&v.menu&&(model.mode().equals("MATRIX")||model.mode().equals("VECTOR"))&&
+            (v.title.contains("SIZE")||v.title.contains("SELECT")||v.title.equals("MATRIX")||v.title.equals("VECTOR")||
+                v.title.equals("Dim")||v.title.equals("Data"));
+    }
+    private boolean registerPickTitle(HardwareModeSession.View v){
+        return v.title.contains("SIZE")||v.title.contains("SELECT")||v.title.equals("Dim")||v.title.equals("Data");
+    }
+    private int esRegisterMenuAt(HardwareModeSession.View v,int x,int y){
+        int start=registerPickTitle(v)?132:109,step=v.lines.length>8?23:30;
+        if(x<38||x>=380||y<start)return -1;
+        int i=2*((y-start)/step)+(x>=210?1:0);
+        return i<v.lines.length?i:-1;
+    }
+    private void drawEsRegisterMenu(Graphics2D g,HardwareModeSession.View v){
+        boolean heading=registerPickTitle(v);
+        if(heading){
+            String title=v.title.contains("SIZE")?"Dimension?":model.mode().equals("MATRIX")?"Matrix?":"Vector?";
+            lcdText(g,title,40,123,334,18,false);
+        }
+        int step=v.lines.length>8?23:30;
+        for(int i=0;i<v.lines.length;i++){
+            String item=v.lines[i].replace(" dimensions","");
+            if(v.title.contains("SELECT"))item=item.split(" ")[0];
+            lcdText(g,(i+1)+":"+item,i%2==0?40:211,
+                (heading?149:127)+step*(i/2),164,18,false);
+        }
     }
     private void drawAndroidStyleMenu(Graphics2D g,HardwareModeSession.View view){
+        if(isEsStatisticsMenu(view)){drawEsStatisticsMenu(g,view);return;}
+        if(esRegisterMenu(view)){drawEsRegisterMenu(g,view);return;}
+        if(physicalCW()){drawCwMenu(g,view.title,view.lines,view.selected,view.menuChildren);return;}
         lcdText(g,view.title,37,122,344,14,false);
-        // Android paints a scrolling page without a selected-result highlight.
-        int visible=Math.min(6,view.lines.length);
-        int first=Math.max(0,Math.min(view.selected,Math.max(0,view.lines.length-visible)));
+        // Share the exact viewport with LCD hit-testing. Selected rows are
+        // reverse-video, so arrow movement is visible without a mouse.
+        int visible=Math.min(5,view.lines.length);
+        int first=LcdTouchMap.firstVisible(view.selected,view.lines.length,visible);
         for(int i=0;i<visible;i++){
             int at=first+i,y=137+i*19;
+            boolean selected=at==view.selected;
+            Color ink=selected?WHITE:INK;
+            if(selected)fill(g,new Color(49,66,55),38,y-13,340,18,0);
             String label=(model.cwLayout()?"":Integer.toString(at+1)+"  ")+view.lines[at];
-            lcdText(g,label,46,y,310,14,false);
-            if(at<view.menuChildren.length&&view.menuChildren[at])lcdText(g,"›",367,y,15,15,false);
+            lcdText(g,label,46,y,310,14,false,ink);
+            if(at<view.menuChildren.length&&view.menuChildren[at])lcdText(g,"›",367,y,15,15,false,ink);
+        }
+        if(view.lines.length>visible){
+            int travel=95, thumb=Math.max(7,travel*visible/view.lines.length);
+            int top=124+(travel-thumb)*first/Math.max(1,view.lines.length-visible);
+            fill(g,new Color(105,124,112),381,top,2,thumb,0);
         }
         stroke(g,new Color(118,139,125),.65f);g.drawLine(38,237,383,237);
         lcdText(g,model.cwLayout()?"↑↓ select  EXE/→ enter  ← BACK":"↑↓ select  1–9 direct  AC close",40,251,343,10,false);
     }
     private void drawAndroidStyleStatsResults(Graphics2D g,HardwareModeSession.View view){
-        lcdText(g,view.title,38,123,340,15,false);
+        if(physicalCW()){drawPhysicalStatPage(g,view);return;}
+        lcdText(g,view.title.isEmpty()?(view.lines.length>13?"2-Var Results":"1-Var Results"):view.title,38,123,340,15,false);
         // Android paints a scrolling page without a selected-result highlight.
         int visible=Math.min(6,view.lines.length);
         int first=Math.max(0,Math.min(view.selected,Math.max(0,view.lines.length-visible)));
@@ -693,13 +1163,7 @@ public final class PhysicalFacePanel extends JPanel {
             labelWidth=Math.max(72,Math.min(128,labelWidth));
             lcdText(g,label,43,y,labelWidth,13,false);
             lcdText(g,"=",43+labelWidth+3,y,14,13,false);
-            String shown=value;
-            com.novacalc.app.math.CasioDisplayNotation.Scientific scientific=
-                com.novacalc.app.math.CasioDisplayNotation.forDisplay(value,
-                    value.length()>17||value.matches("(?i).*\\d[e][+-]?\\d+"),10);
-            if(scientific!=null)shown=scientific.mantissa+"×10^"+scientific.exponent;
-            if(shown.length()>22)shown=shown.substring(0,21)+"…";
-            lcdText(g,shown,43+labelWidth+24,y,310-labelWidth,13,false);
+            numericLine(g,lcdNumber(value),369,y,302-labelWidth,14,true);
         }
         if(view.lines.length>visible){
             // Android draws a slender proportional scrollbar, not a row counter.
@@ -709,6 +1173,25 @@ public final class PhysicalFacePanel extends JPanel {
             int max=Math.max(1,view.lines.length-visible);
             fill(g,new Color(110,124,114),378,
                 Math.round(trackTop+travel*first/max),3,Math.max(8,Math.round(section)),1);
+        }
+    }
+    private void drawPhysicalStatPage(Graphics2D g,HardwareModeSession.View view){
+        int first=Math.max(0,view.selected);
+        boolean regression=!view.title.isEmpty();
+        int y=126;
+        if(regression){lcdText(g,view.title,101,y,276,17,false);y+=19;}
+        for(int at=first;at<Math.min(first+6,view.lines.length);at++,y+=19){
+            String line=view.lines[at];
+            int split=line.indexOf(" = ");
+            if(split<0){lcdText(g,line,102,y,270,14,false);continue;}
+            String label=line.substring(0,split),value=line.substring(split+3);
+            lcdText(g,label,regression?152:102,y,regression?24:66,15,false);
+            numericLine(g,"="+lcdNumber(value),regression?177:174,y,196,16,false);
+        }
+        int pages=(view.lines.length+5)/6;
+        if(pages>1){
+            int size=114/pages,top=114+size*(first/6);
+            fill(g,INK,378,top,2,size-3,0);
         }
     }
     private void drawWorkspacePreview(Graphics2D g){
@@ -751,7 +1234,7 @@ public final class PhysicalFacePanel extends JPanel {
      */
     private void drawHomeGrid(Graphics2D g){
         int page=overlaySelection/6,first=page*6;
-        text(g,"HOME   PAGE "+(page+1)+" / 3",210,108,14,INK,true,true);
+        if(!physicalCW())text(g,"HOME   PAGE "+(page+1)+" / 3",210,108,14,INK,true,true);
         for(int i=0;i<6&&first+i<overlayItems.length;i++){
             int row=i/3,col=i%3,idx=first+i;
             int x=39+col*116,y=117+row*64;
@@ -760,10 +1243,10 @@ public final class PhysicalFacePanel extends JPanel {
             Color ink=selected?new Color(242,248,240):INK;
             drawHomeIcon(g,idx,x+55,y+22,ink);
             String caption=overlayItems[idx];
-            if(caption.length()>11)caption=caption.substring(0,10)+"…";
+            if(!physicalCW()&&caption.length()>11)caption=caption.substring(0,10)+"…";
             text(g,caption,x+55,y+52,11,ink,selected,true);
         }
-        text(g,"▲ ▼ ◀ ▶  •  EXE",210,251,11,INK,true,true);
+        if(!physicalCW())text(g,"▲ ▼ ◀ ▶  •  EXE",210,251,11,INK,true,true);
     }
     private static void homeLine(Graphics2D g,Color ink,float width,float x1,float y1,float x2,float y2){
         stroke(g,ink,width);g.drawLine(Math.round(x1),Math.round(y1),Math.round(x2),Math.round(y2));
@@ -838,6 +1321,7 @@ public final class PhysicalFacePanel extends JPanel {
         }
     }
     private void drawOverlay(Graphics2D g){
+        if(physicalCW()){drawCwMenu(g,overlayTitle,overlayItems,overlaySelection,overlayChildren);return;}
         lcdText(g,overlayTitle,38,126,337,16,false);
         int visible=Math.min(6,overlayItems.length),start=0;
         if(overlaySelection>=visible)start=Math.min(overlaySelection-visible+1,overlayItems.length-visible);
@@ -847,9 +1331,9 @@ public final class PhysicalFacePanel extends JPanel {
             if(i==overlaySelection){fill(g,new Color(66,92,77),38,y-13,340,16,2);}
             String label=(model.cwLayout()?"":(i+1)+"  ")+overlayItems[i];
             if(label.length()>48)label=label.substring(0,45)+"…";
-            lcdText(g,label,46,y,model.cwLayout()?303:326,13,false);
+            lcdText(g,label,46,y,model.cwLayout()?303:326,13,false,i==overlaySelection?WHITE:INK);
             if(model.cwLayout()&&i<overlayChildren.length&&overlayChildren[i])
-                lcdText(g,"›",369,y,12,15,false);
+                lcdText(g,"›",369,y,12,15,false,i==overlaySelection?WHITE:INK);
         }
         lcdText(g,model.cwLayout()?"↑↓ select  EXE/→ enter  ← BACK":"↑↓ select  1–9 direct  AC close",43,250,337,10,false);
     }
@@ -892,6 +1376,20 @@ public final class PhysicalFacePanel extends JPanel {
     }
     private void drawCursorPad(Graphics2D g){
         boolean cw=model.cwLayout();
+        if(studioSkin){
+            g.setPaint(new GradientPaint(216,270,new Color(122,132,132),216,367,new Color(56,65,66)));
+            g.setColor(new Color(13,17,18));g.fillOval(170,273,92,92);
+            g.setPaint(new GradientPaint(216,270,new Color(122,132,132),216,362,new Color(56,65,66)));
+            g.fillOval(170,270,92,92);g.setColor(new Color(152,162,160));g.drawOval(170,270,92,92);
+            g.setColor("OK".equals(pendingPad)?new Color(25,31,32):new Color(53,62,63));
+            g.fillOval(194,295,44,44);g.setColor(new Color(40,47,48));g.drawOval(194,295,44,44);
+            text(g,cw?"OK":"REPLAY",216,321,cw?11:8,"OK".equals(pendingPad)?GOLD:WHITE,true,true);
+            text(g,"▴",216,289,12,"UP".equals(pendingPad)?GOLD:WHITE,true,true);
+            text(g,"▾",216,350,12,"DOWN".equals(pendingPad)?GOLD:WHITE,true,true);
+            text(g,"◂",185,321,12,"LEFT".equals(pendingPad)?GOLD:WHITE,true,true);
+            text(g,"▸",247,321,12,"RIGHT".equals(pendingPad)?GOLD:WHITE,true,true);
+            return;
+        }
         fill(g,new Color(18,20,25),151,270,132,94,30);
         fill(g,cw?new Color(71,74,77):new Color(103,111,140),162,279,110,79,32);
         fill(g,cw?new Color(52,55,60):new Color(57,65,97),189,298,54,45,22);
@@ -903,27 +1401,24 @@ public final class PhysicalFacePanel extends JPanel {
     }
     private void drawKey(Graphics2D g,PhysicalKey k){
         boolean cw=model.cwLayout();
-        Color background,foreground;
-        int argb=PhysicalKeyPalette.scientificFill(cw,k.action);
-        background=new Color(argb,true);
-        foreground=PhysicalKeyPalette.isDigit(k.action)||".".equals(k.action)||
-            (cw&&"SHIFT".equals(k.action))?WHITE:WHITE;
-        fill(g,new Color(14,17,20),k.x,k.y+3,k.w,k.h, cw?Math.min(k.w,k.h):10);
-        int radius=cw?Math.min(k.w-2,k.h-2):11;
-        fill(g,background,k.x,k.y,k.w,k.h-2,radius);
-        // Low-profile keycap highlight matches the Android vector keypad depth.
-        stroke(g,new Color(255,255,255,48),.8f);
-        g.drawLine(k.x+Math.min(5,k.w/5),k.y+3,k.x+k.w-Math.min(5,k.w/5),k.y+3);
-        stroke(g,new Color(245,248,251,60),.7f);
-        g.draw(new RoundRectangle2D.Float(k.x+1,k.y+1,k.w-2,k.h-4,radius,radius));
+        StudioTheme.Key kind=switch(k.action){
+            case "ON","AC","DEL","EXE","=" -> StudioTheme.Key.ACCENT;
+            case "SHIFT" -> StudioTheme.Key.SECONDARY;case "ALPHA" -> StudioTheme.Key.ALPHA;
+            default -> k.y>=564?StudioTheme.Key.NUMERIC:StudioTheme.Key.FUNCTION;
+        };
+        int radius=studioSkin&&physicalCW()&&k.y>=380?Math.min(k.w,k.h)-2:studioSkin?11:10;
+        StudioTheme.key(g,k.x,k.y,k.w,k.h,radius,kind,k==pendingKey);
+        Color foreground=WHITE;
         String main=k.printed;
-        float font=main.length()>6?9:main.length()>4?11:main.length()>2?13:17;
+        float font=main.length()>6?12:main.length()>4?13:main.length()>2?15:k.y>=564?25:18;
+        FontMetrics metrics=g.getFontMetrics(new Font(Font.SANS_SERIF,Font.BOLD,(int)font));
+        if(metrics.stringWidth(main)>k.w-8)font*=((k.w-8f)/metrics.stringWidth(main));
         if(k.action.equals("SHIFT")&&!cw)foreground=GOLD;
         if(k.action.equals("ALPHA"))foreground=PINK;
-        if(k.action.equals("a b/c"))main="a/b";
-        if(k.action.equals("xʸ"))main="xⁿ";
+        if(k.action.equals("a b/c")&&!studioSkin)main="a/b";
+        if(k.action.equals("xʸ"))main="xʸ";
         if(k.action.equals("log□"))main="logₐ";
-        text(g,main,k.x+k.w/2,k.y+k.h/2+(int)(font*.35),font,foreground,true,true);
+        text(g,main,k.x+k.w/2,k.y+k.h/2+(int)(font*.28)+(k==pendingKey?2:0),font,foreground,true,true);
         if(!k.shifted.isEmpty()){
             text(g,k.shifted,k.x+k.w/2,k.y-3,Math.min(11,k.w/(float)Math.max(3,k.shifted.length())*1.85f)*shiftLabelScale,GOLD,true,true);
         }

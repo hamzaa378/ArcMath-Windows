@@ -77,6 +77,7 @@ public final class CalculatorGrid {
         if(value==null)throw new IllegalArgumentException("Null cell");
         select(r,c);cells[r][c]=value;typing=false;draft="";
     }
+    public void discardDraft(){typing=false;draft="";}
     public void commit(){
         if(typing){cells[row][column]=draft.trim().isEmpty()?"0":draft;typing=false;draft="";}
     }

@@ -18,4 +18,9 @@ __pycache__/
 .env.*
 
 /hf8-user-data/
+/hf9-user-data/
 /desktop/portable/data-v*/
+
+/hf10-user-data/
+
+/SOURCE_SHA256SUMS.txt

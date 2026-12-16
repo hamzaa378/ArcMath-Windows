@@ -13,7 +13,7 @@ if ($src.Count -eq 0) {throw 'Desktop source inventory is empty'}
 Write-Host "Using full JDK: $($jdk.Home)"
 & ($jdk.Javac) --release 17 -encoding UTF-8 -d $classes @src
 if ($LASTEXITCODE -ne 0) {throw 'Desktop compilation failed'}
-$jar=Join-Path $dist 'ArcMathStudio-Desktop-v4.26.18.jar'
+$jar=Join-Path $dist 'ArcMathStudio-Desktop-v4.26.19.jar'
 & ($jdk.Jar) --create --file $jar --main-class com.novacalc.desktop.SwingLauncher -C $classes .
 if ($LASTEXITCODE -ne 0) {throw 'JAR packaging failed'}
 & ($jdk.Java) -jar $jar --self-test

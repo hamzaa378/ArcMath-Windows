@@ -7,9 +7,13 @@ public final class StatisticsTable {
     public static final String[] REGRESSIONS={"LINEAR","QUADRATIC","LOG","EXP","ABX","POWER","INVERSE"};
     public final boolean cw,paired,frequency;
     private final Double[][] cells;
+    private final boolean hardwareDefaults;
     private int row,col;
     public StatisticsTable(boolean cw,boolean paired,boolean frequency){
-        this.cw=cw;this.paired=paired;this.frequency=frequency;
+        this(cw,paired,frequency,false);
+    }
+    public StatisticsTable(boolean cw,boolean paired,boolean frequency,boolean hardwareDefaults){
+        this.cw=cw;this.paired=paired;this.frequency=frequency;this.hardwareDefaults=hardwareDefaults;
         cells=new Double[maxRows(cw,paired,frequency)][columns()];
     }
     public static int maxRows(boolean cw,boolean paired,boolean frequency){
@@ -34,6 +38,10 @@ public final class StatisticsTable {
     public void set(int r,int c,double v){
         checkCell(r,c);if(!Double.isFinite(v))throw new IllegalArgumentException("Finite value required");
         if(c==columns()-1&&frequency){if(v<0||v!=Math.rint(v)||v>1000000)throw new IllegalArgumentException("Freq must be a whole number from 0 to 1000000");}
+        if(hardwareDefaults){
+            if(cells[r][0]==null)cells[r][0]=0.0;
+            if(paired&&cells[r][1]==null)cells[r][1]=0.0;
+        }
         cells[r][c]=v;
     }
     public void clear(int r,int c){checkCell(r,c);cells[r][c]=null;}
@@ -56,7 +64,7 @@ public final class StatisticsTable {
         select(0,column);
     }
     public Double value(int r,int c){checkCell(r,c);return cells[r][c];}
-    public String text(int r,int c){Double d=value(r,c);if(d==null)return frequency&&c==columns()-1?"1":"";
+    public String text(int r,int c){Double d=value(r,c);if(d==null)return frequency&&c==columns()-1&&(!hardwareDefaults||cells[r][0]!=null)?"1":"";
         if(d==Math.rint(d)&&Math.abs(d)<1e12)return Long.toString(d.longValue());return Double.toString(d);}
     private void checkCell(int r,int c){if(r<0||r>=rows()||c<0||c>=columns())throw new IndexOutOfBoundsException("STAT cell");}
     private static final class Data {

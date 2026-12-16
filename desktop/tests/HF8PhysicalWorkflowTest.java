@@ -28,7 +28,7 @@ public final class HF8PhysicalWorkflowTest {
         m.storedMatrices.put("MatB",new double[][]{{2,-1},{-1,2}});
         m.storedMatrices.put("MatC",new double[][]{{1,0,-1},{0,-1,1}});
         m.storedMatrices.put("MatD",new double[][]{{4,0},{0,4}});
-        keys(f,"CATALOG","RIGHT");ok(f.view().title.equals("Matrix"),"Catalog right opens Matrix");
+        keys(f,"BACK","CATALOG","RIGHT");ok(f.view().title.equals("Matrix"),"Catalog right opens Matrix");
         ok(f.view().lines.length==6,"four registers, answer, command submenu");
         keys(f,"EXE","×");cat(f,1);keys(f,"EXE");matrix(m,new double[][]{{3,0},{1,1}},"manual matrix product");
         ok(f.stage()==AndroidModeFlow.Stage.MATRIX_RESULT,"MatAns screen");

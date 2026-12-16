@@ -8,12 +8,10 @@ import java.awt.BasicStroke;
 import java.awt.BorderLayout;
 import java.awt.Color;
 import java.awt.Dimension;
-import java.awt.FlowLayout;
 import java.awt.Font;
 import java.awt.Graphics;
 import java.awt.Graphics2D;
 import java.awt.RenderingHints;
-import java.awt.geom.Path2D;
 import java.util.List;
 import javax.swing.BorderFactory;
 import javax.swing.JButton;
@@ -21,6 +19,9 @@ import javax.swing.JLabel;
 import javax.swing.JPanel;
 import javax.swing.JScrollPane;
 import javax.swing.JTable;
+import javax.swing.Scrollable;
+import javax.swing.SwingConstants;
+import javax.swing.table.DefaultTableCellRenderer;
 import javax.swing.table.DefaultTableModel;
 
 /** Embedded desktop adaptation of the Android 4.21.1 EnhancedGraphWorkspace.
@@ -34,7 +35,18 @@ public final class EnhancedGraphWorkbenchPanel extends JPanel {
     private final DesktopModel model;
     private final Runnable onInputChanged;
     private final JLabel editingHint=new JLabel("",JLabel.LEFT);
-    private final JLabel status=new JLabel("Enhanced · original Android 4.21.1 AST graph workspace");
+    private final JLabel status=StudioTheme.label("Graphing",11,StudioTheme.MUTED,false,false);
+    private final java.awt.GridLayout modeLayout=new java.awt.GridLayout(0,6,3,3);
+    private final JPanel modeStrip=new JPanel(modeLayout);
+    private final java.awt.GridLayout controlLayout=new java.awt.GridLayout(0,4,4,3);
+    private static final class ToolGrid extends JPanel implements Scrollable{
+        ToolGrid(java.awt.GridLayout layout){super(layout);}
+        @Override public Dimension getPreferredScrollableViewportSize(){return getPreferredSize();}
+        @Override public int getScrollableUnitIncrement(java.awt.Rectangle visible,int orientation,int direction){return 21;}
+        @Override public int getScrollableBlockIncrement(java.awt.Rectangle visible,int orientation,int direction){return Math.max(21,visible.height-21);}
+        @Override public boolean getScrollableTracksViewportWidth(){return true;}
+        @Override public boolean getScrollableTracksViewportHeight(){return false;}
+    }
     private final JPanel graphCanvas;
     private EnhancedGraphWorkspace.Scene currentScene;
     private JTable table;
@@ -49,33 +61,37 @@ public final class EnhancedGraphWorkbenchPanel extends JPanel {
         this.onInputChanged=onInputChanged;
         graph=new EnhancedGraphWorkspace(model.angle(),model.variables());
         keypad=new GraphKeypadEditor(this::executeCommand,()->{syncInputHint();this.onInputChanged.run();});
-        setBorder(BorderFactory.createEmptyBorder(9,9,9,9));
+        setOpaque(false);
+        setBorder(BorderFactory.createEmptyBorder(13,15,17,15));
         setPreferredSize(new Dimension(590,680));
-        JPanel fields=new JPanel(new FlowLayout(FlowLayout.LEFT,3,5));
+        JPanel fields=new ToolGrid(controlLayout);fields.setOpaque(false);
+        editingHint.setForeground(StudioTheme.MUTED);
         editingHint.setFont(new Font(Font.SANS_SERIF,Font.BOLD,12));
-        fields.add(editingHint);
-        fields.add(button("Edit next field (EXE)",()->keypad.press("EXE")));
-        fields.add(button("Graph tools (TOOLS)",()->keypad.press("TOOLS")));
-        fields.add(button("Add curve",()->addCurve()));
+
+        fields.add(button("Next field",()->keypad.press("EXE")));
+        fields.add(button("Graph tools",()->keypad.press("TOOLS")));
+        // Keep the main action above the scrolled tool list at every width.
         fields.add(button("Set X range",()->{graph.window(number(3),number(4));draw();}));
         fields.add(button("− Zoom",()->{graph.zoom(2.0);draw();}));
         fields.add(button("+ Zoom",()->{graph.zoom(.5);draw();}));
-        fields.add(button("◀ Pan",()->{graph.pan(-.2);draw();}));
-        fields.add(button("Pan ▶",()->{graph.pan(.2);draw();}));
-        fields.add(button("Trace ◀",()->{graph.traceStep(-1);draw();}));
-        fields.add(button("Trace ▶",()->{graph.traceStep(1);draw();}));
+        fields.add(button("Pan left",()->{graph.pan(-.2);draw();}));
+        fields.add(button("Pan right",()->{graph.pan(.2);draw();}));
+        fields.add(button("Trace left",()->{graph.traceStep(-1);draw();}));
+        fields.add(button("Trace right",()->{graph.traceStep(1);draw();}));
         fields.add(button("Trace extra",()->{
             graph.traceExtraMiddle(0);draw();
         }));
-        fields.add(button("Trace extra ◀",()->{graph.stepExtraTrace(-1);draw();}));
-        fields.add(button("Trace extra ▶",()->{graph.stepExtraTrace(1);draw();}));
+        fields.add(button("Trace extra L",()->{graph.stepExtraTrace(-1);draw();}));
+        fields.add(button("Trace extra R",()->{graph.stepExtraTrace(1);draw();}));
         fields.add(button("Grid",()->{graph.toggleGrid();draw();}));
-        fields.add(button("Root f1",()->{status.setText("Root x = "+graph.root(0));draw();}));
+        fields.add(button("Root f1",()->{
+            double root=graph.root(0);draw();showGraphResult("Root x",root);
+        }));
         fields.add(button("f1' at trace",()->{
-            status.setText("Derivative: "+graph.derivative(0,graph.traceX()));draw();
+            double derivative=graph.derivative(0,graph.traceX());draw();showGraphResult("Derivative",derivative);
         }));
         fields.add(button("∫ f1 range",()->{
-            status.setText("Integral: "+graph.integral(0,graph.minX(),graph.maxX()));draw();
+            double integral=graph.integral(0,graph.minX(),graph.maxX());draw();showGraphResult("Integral",integral);
         }));
         fields.add(button("Graph value table",this::showValueTable));
         fields.add(button("Close graph",onClose));
@@ -86,18 +102,52 @@ public final class EnhancedGraphWorkbenchPanel extends JPanel {
                 try{paintGraph(g,getWidth(),getHeight());}finally{g.dispose();}
             }
         };
-        graphCanvas.setBackground(new Color(247,250,252));
-        graphCanvas.setPreferredSize(new Dimension(560,295));
+        graphCanvas.setBackground(StudioTheme.LCD);
+        graphCanvas.setPreferredSize(new Dimension(490,290));
+        graphCanvas.setBorder(BorderFactory.createLineBorder(new Color(20,28,25),3,true));
         status.setFont(status.getFont().deriveFont(12f));
-        tableHost.setPreferredSize(new Dimension(560,170));
-        JPanel center=new JPanel(new BorderLayout(3,5));
+        tableHost.setOpaque(false);
+        tableHost.setPreferredSize(new Dimension(560,170));tableHost.setVisible(false);
+        JPanel center=new JPanel(new BorderLayout(3,5));center.setOpaque(false);
         center.add(graphCanvas,BorderLayout.CENTER);center.add(tableHost,BorderLayout.SOUTH);
-        JScrollPane scroller=new JScrollPane(center);
-        scroller.setBorder(BorderFactory.createEmptyBorder());
-        add(new JScrollPane(fields,JScrollPane.VERTICAL_SCROLLBAR_AS_NEEDED,JScrollPane.HORIZONTAL_SCROLLBAR_NEVER),BorderLayout.NORTH);
-        add(scroller,BorderLayout.CENTER);
-        add(status,BorderLayout.SOUTH);
+        JPanel heading=new JPanel(new BorderLayout(4,4));heading.setOpaque(false);
+        heading.add(StudioTheme.label("ArcMath",23,StudioTheme.TEXT,false,true),BorderLayout.WEST);
+        heading.add(StudioTheme.label("ADVANCED CONSOLE",10,StudioTheme.MUTED,true,false),BorderLayout.EAST);
+        JPanel plotBar=new JPanel(new BorderLayout(6,0));plotBar.setOpaque(false);
+        plotBar.add(editingHint,BorderLayout.CENTER);
+        JButton plot=button("Plot curve",this::addCurve);plot.setToolTipText("Plot the displayed expression (Ctrl+Enter)");
+        plotBar.add(plot,BorderLayout.EAST);heading.add(plotBar,BorderLayout.SOUTH);
+        JScrollPane controls=new JScrollPane(fields,JScrollPane.VERTICAL_SCROLLBAR_AS_NEEDED,JScrollPane.HORIZONTAL_SCROLLBAR_NEVER);
+        controls.setBorder(BorderFactory.createEmptyBorder());controls.setOpaque(false);controls.getViewport().setOpaque(false);
+        controls.setPreferredSize(new Dimension(420,112));controls.getVerticalScrollBar().setUnitIncrement(14);
+        JPanel bottom=new JPanel(new BorderLayout(2,6));bottom.setOpaque(false);
+        modeStrip.setOpaque(false);
+        bottom.add(modeStrip,BorderLayout.NORTH);bottom.add(controls,BorderLayout.CENTER);bottom.add(status,BorderLayout.SOUTH);
+        add(heading,BorderLayout.NORTH);add(center,BorderLayout.CENTER);add(bottom,BorderLayout.SOUTH);
         syncInputHint();
+    }
+    @Override public void doLayout(){
+        int usable=getWidth()-getInsets().left-getInsets().right;
+        controlLayout.setColumns(usable>=445?4:usable>=320?3:2);
+        modeLayout.setColumns(usable>=385?6:3);
+        super.doLayout();
+    }
+    @Override protected void paintComponent(Graphics raw){
+        super.paintComponent(raw);
+        Graphics2D g=(Graphics2D)raw.create();
+        StudioTheme.antialias(g);StudioTheme.body(g,3,3,getWidth()-7,getHeight()-12,26);g.dispose();
+    }
+    void setStudioActions(Runnable home,Runnable matrix,Runnable equation,Runnable symbolic,Runnable engineering,Runnable data){
+        modeStrip.removeAll();
+        String[] labels={"HOME","MATRIX","EQUATION","SYMBOLIC","ENG","DATA"};
+        Runnable[] actions={home,matrix,equation,symbolic,engineering,data};
+        for(int i=0;i<labels.length;i++)modeStrip.add(button(labels[i],actions[i]));
+        modeStrip.revalidate();
+    }
+    void plotFromKeyboard(){
+        try{addCurve();keypad.setError("");}
+        catch(RuntimeException ex){keypad.setError(ex.getMessage());}
+        onInputChanged.run();
     }
     public EnhancedGraphWorkspace workspace(){return graph;}
     /** Adopt a validated Android graph workspace, preserving the live graph canvas. */
@@ -108,7 +158,7 @@ public final class EnhancedGraphWorkbenchPanel extends JPanel {
         boolean hasPlots=next.plotCount()>0||!next.inequalityLabels().isEmpty()||
             !next.regionLabels().isEmpty()||next.scatter()!=null;
         if(hasPlots)next.scene();
-        graph=next;tableHost.removeAll();tableHost.revalidate();
+        graph=next;tableHost.removeAll();tableHost.setVisible(false);tableHost.revalidate();
         if(hasPlots)draw();else{currentScene=null;status.setText("Add a curve using the calculator LCD.");graphCanvas.repaint();}
     }
     public GraphKeypadEditor keypad(){return keypad;}
@@ -117,8 +167,11 @@ public final class EnhancedGraphWorkbenchPanel extends JPanel {
     public String input(int i){return keypad.field(i);}
     public void selectInput(int i){keypad.selectField(i);}
     private void syncInputHint(){
-        if(editingHint!=null&&keypad!=null)
-            editingHint.setText("Graph input on calculator LCD · selected: "+keypad.label(keypad.active()));
+        if(editingHint!=null&&keypad!=null){
+            String field=keypad.label(keypad.active());
+            editingHint.setText("Field: "+field);
+            editingHint.setToolTipText("Edit "+field+" on the calculator LCD");
+        }
     }
     private void executeCommand(String action){
         try{
@@ -142,7 +195,8 @@ public final class EnhancedGraphWorkbenchPanel extends JPanel {
         }
     }
     private JButton button(String text,Runnable action){
-        JButton b=new JButton(text);
+        JButton b=StudioTheme.button(text,"Plot curve".equals(text)?StudioTheme.Key.SECONDARY:StudioTheme.Key.FUNCTION);
+        b.setFont(b.getFont().deriveFont(10f));b.setToolTipText(text);
         b.addActionListener(e->{try{action.run();}catch(RuntimeException ex){
             keypad.setError(ex.getMessage());
             status.setText("ERROR: "+(ex.getMessage()==null?ex.getClass().getSimpleName():ex.getMessage()));
@@ -166,9 +220,14 @@ public final class EnhancedGraphWorkbenchPanel extends JPanel {
     }
     private void draw(){
         currentScene=graph.scene();
-        status.setText("Plots: "+currentScene.curves.size()+" / 4 · X ["+
-            currentScene.minX+", "+currentScene.maxX+"] · trace="+currentScene.traceX);
+        String range="X ["+graphNumber(currentScene.minX)+", "+graphNumber(currentScene.maxX)+"]";
+        status.setText(range+"   Trace: "+graphNumber(currentScene.traceX)+"   Plots: "+currentScene.curves.size()+"/4");
+        status.setToolTipText(status.getText());
         graphCanvas.repaint();
+    }
+    private void showGraphResult(String title,double value){
+        status.setText(title+": "+graphNumber(value));
+        status.setToolTipText(title+": "+Double.toString(value));
     }
     public List<EnhancedGraphTable.Row> graphValueTable(double from,double to,int rows){
         return EnhancedGraphTable.sample(graph,from,to,rows);
@@ -193,32 +252,68 @@ public final class EnhancedGraphWorkbenchPanel extends JPanel {
             @Override public boolean isCellEditable(int row,int col){return false;}
         });
         table.setAutoResizeMode(JTable.AUTO_RESIZE_OFF);
+        table.setBackground(new Color(218,228,212));table.setForeground(StudioTheme.INK);
+        table.setGridColor(new Color(156,174,154));
+        table.getTableHeader().setBackground(new Color(187,203,184));
+        table.getTableHeader().setForeground(StudioTheme.INK);
+        table.setDefaultRenderer(Object.class,new DefaultTableCellRenderer(){
+            @Override protected void setValue(Object value){
+                setHorizontalAlignment(SwingConstants.RIGHT);setToolTipText(null);
+                if(value instanceof Number n){
+                    setText(graphNumber(n.doubleValue()));
+                    setToolTipText(Double.toString(n.doubleValue()));
+                }else super.setValue(value);
+            }
+        });
+        for(int col=0;col<table.getColumnCount();col++)table.getColumnModel().getColumn(col).setPreferredWidth(122);
         table.getSelectionModel().addListSelectionListener(e->{
             if(!e.getValueIsAdjusting()&&table.getSelectedRow()>=0){
                 graph.trace(values.get(table.getSelectedRow()).x);draw();
             }
         });
-        tableHost.removeAll();tableHost.add(new JScrollPane(table),BorderLayout.CENTER);
-        tableHost.revalidate();tableHost.repaint();draw();
+        JScrollPane tableScroll=new JScrollPane(table);
+        tableScroll.setColumnHeaderView(table.getTableHeader());
+        tableScroll.getViewport().setBackground(table.getBackground());
+        tableHost.removeAll();tableHost.add(tableScroll,BorderLayout.CENTER);
+        tableHost.setVisible(true);tableHost.revalidate();tableHost.repaint();draw();
+    }
+    static String graphNumber(double number){
+        if(!Double.isFinite(number))return "undefined";
+        if(number==0)return "0";
+        var rounded=java.math.BigDecimal.valueOf(number)
+            .round(new java.math.MathContext(12,java.math.RoundingMode.HALF_UP)).stripTrailingZeros();
+        int exponent=rounded.precision()-rounded.scale()-1;
+        return exponent>=10||exponent<=-7?
+            rounded.scaleByPowerOfTen(-exponent).toPlainString()+"E"+(exponent>=0?"+":"")+exponent:
+            rounded.toPlainString();
     }
     private void paintGraph(Graphics2D g,int w,int h){
         g.setRenderingHint(RenderingHints.KEY_ANTIALIASING,RenderingHints.VALUE_ANTIALIAS_ON);
-        if(currentScene==null){g.setColor(Color.DARK_GRAY);
-            g.drawString("Add a curve to graph. Android AST handles all mathematical sampling.",15,24);return;}
+        StudioTheme.gradient(g,0,0,w,h,0,new Color(204,218,192),StudioTheme.LCD);
+        if(currentScene==null){
+            g.setColor(new Color(127,152,126,105));
+            for(int i=1;i<10;i++){g.drawLine(i*w/10,0,i*w/10,h);g.drawLine(0,i*h/10,w,i*h/10);}
+            g.setColor(new Color(72,101,78));g.drawLine(w/2,0,w/2,h);g.drawLine(0,h/2,w,h/2);
+            g.setColor(StudioTheme.INK);g.setFont(new Font(Font.MONOSPACED,Font.PLAIN,12));
+            g.drawString("GRAPH READY",13,20);
+            g.drawString("Edit the LCD expression.",13,39);
+            g.drawString("Then select Plot curve.",13,57);
+            return;
+        }
         var s=currentScene;
         double xSize=s.maxX-s.minX,ySize=s.maxY-s.minY;
         if(xSize<=0||ySize<=0)return;
         if(s.grid){
-            g.setColor(new Color(226,233,240));
+            g.setColor(new Color(120,149,121,104));
             for(int i=1;i<10;i++){
                 int x=i*w/10,y=i*h/10;
                 g.drawLine(x,0,x,h);g.drawLine(0,y,w,y);
             }
         }
-        g.setColor(new Color(120,137,156));
+        g.setColor(new Color(76,105,81));
         if(s.minX<=0&&s.maxX>=0){int x=(int)Math.round((0-s.minX)/xSize*w);g.drawLine(x,0,x,h);}
         if(s.minY<=0&&s.maxY>=0){int y=(int)Math.round((s.maxY-0)/ySize*h);g.drawLine(0,y,w,y);}
-        Color[] colors={new Color(33,114,202),new Color(216,83,70),new Color(40,153,105),new Color(150,90,178)};
+        Color[] colors={new Color(36,65,47),new Color(120,58,42),new Color(42,81,104),new Color(104,59,116)};
         int index=0;
         for(EnhancedGraphWorkspace.Curve curve:s.curves){
             g.setColor(colors[index++%colors.length]);g.setStroke(new BasicStroke(2f));
@@ -234,7 +329,15 @@ public final class EnhancedGraphWorkbenchPanel extends JPanel {
             }
         }
         int cursor=(int)Math.round((s.traceX-s.minX)/xSize*w);
-        if(cursor>=0&&cursor<=w){g.setColor(new Color(80,80,80,90));g.drawLine(cursor,0,cursor,h);}
+        if(cursor>=0&&cursor<=w){g.setColor(new Color(58,82,61,130));g.drawLine(cursor,0,cursor,h);}
+        String plots=String.join("  |  ",graph.formulas());
+        if(!plots.isBlank()){
+            g.setFont(new Font(Font.MONOSPACED,Font.PLAIN,12));
+            String title=model.angle()+"   /   "+plots;
+            int tw=Math.min(w,g.getFontMetrics().stringWidth(title)+18);
+            g.setColor(new Color(196,211,185,220));g.fillRoundRect(7,7,tw,21,6,6);
+            g.setColor(StudioTheme.INK);g.drawString(title,15,22);
+        }
         if(s.extraTrace!=null){
             int x=(int)Math.round((s.extraTrace.x-s.minX)/xSize*w);
             int y=(int)Math.round((s.maxY-s.extraTrace.y)/ySize*h);

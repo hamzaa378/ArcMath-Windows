@@ -9,9 +9,9 @@ TARGETS = [
     'V423ScalarWorkflowTest', 'V4272WindowsMatrixVectorGridTest',
     'V4274InequalityBoundaryMathTest', 'V4278HardwareCoreTest',
     'V4273WindowsCoefficientParityTest', 'V4266AndroidTableStatisticsCatalogTest',
-    'V4269WindowsTableStateParityTest',
+    'V4269WindowsTableStateParityTest', 'HF9KeyboardMenuTest', 'V4233WindowsMenuTest',
 ]
-GUI = ['V4277CommercialScreenParityTest', 'V4276PhysicalInputParityTest']
+GUI = ['V4277CommercialScreenParityTest', 'V4276PhysicalInputParityTest', 'HF9NativeKeyboardOnlyTest']
 def main():
     p=argparse.ArgumentParser(); p.add_argument('--jdk-home', default=os.environ.get('JAVA_HOME','')); p.add_argument('--gui',action='store_true'); p.add_argument('--compile-all',action='store_true'); p.add_argument('--legacy-cross-profile',action='store_true'); a=p.parse_args()
     def tool(name):

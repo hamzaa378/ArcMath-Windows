@@ -36,24 +36,53 @@ public final class LcdTouchMap {
         int at=first+slot;
         return y>=130&&slot>=0&&slot<visible&&at<count?at:-1;
     }
-    public static int[] cell(int x,int y,HardwareModeSession.GridData t){
+    public static int esStatisticsMenuRow(int x,int y,int count){
+        if(x<38||x>=380||y<115||y>=115+31*4)return -1;
+        int item=2*((y-115)/31)+(x>=210?1:0);
+        return item<count?item:-1;
+    }
+    // Screen coordinates scaled from the physical Table/STAT LCD images.
+    // Use the same boundaries for paint and hit-testing.
+    public record DataGrid(int left,int top,int index,int column,int heading,int row){
+        public int x(int col){return left+index+col*column;}
+        public int y(int slot){return top+heading+slot*row;}
+    }
+    public static boolean compactPhysicalData(HardwareModeSession.GridData t,boolean physical){
+        return physical&&("Statistics".equals(t.kind)||"Table".equals(t.kind));
+    }
+    public static DataGrid dataGrid(HardwareModeSession.GridData t,boolean physical){
+        if(compactPhysicalData(t,physical)){
+            boolean classic=t.context.startsWith("ES");
+            return classic?new DataGrid(48,111,34,93,20,27):new DataGrid(37,111,37,72,19,20);
+        }
+        int index="Spreadsheet".equals(t.kind)?23:26;
+        int rows=Math.max(1,t.values.length);
+        return new DataGrid(37,129,index,(384-37-index)/Math.max(1,t.headings.length),18,
+            "Statistics".equals(t.kind)?12:Math.min(19,Math.max(8,78/rows)));
+    }
+    public static boolean registerGrid(HardwareModeSession.GridData t,boolean physical){
+        return physical&&("Matrix".equals(t.kind)||"Vector".equals(t.kind));
+    }
+    /** Same bounded bracket body for painting and mouse selection. */
+    public static DataGrid registerGridMetrics(HardwareModeSession.GridData t){
+        int cols=Math.max(1,t.headings.length),rows=Math.max(1,t.values.length);
+        return new DataGrid(68,129,10,Math.min(86,282/cols),0,rows>=4?23:26);
+    }
+    public static int[] cell(int x,int y,HardwareModeSession.GridData t){return cell(x,y,t,false);}
+    public static int[] cell(int x,int y,HardwareModeSession.GridData t,boolean physical){
         if(t==null||t.headings.length==0||t.values.length==0)return null;
-        int cols=t.headings.length;
-        int rows=t.values.length;
-        int rowH="Statistics".equals(t.kind)?12:Math.min(19,Math.max(8,78/Math.max(1,rows)));
-        int cellW=(384-37-26)/cols;
-        int row=Math.floorDiv(y-147,rowH),col=Math.floorDiv(x-63,cellW);
-        if(y<147||x<63||row<0||row>=rows||col<0||col>=cols)return null;
-        if(x>=63+cellW*cols||y>=147+rowH*rows)return null;
+        DataGrid g=registerGrid(t,physical)?registerGridMetrics(t):dataGrid(t,physical);
+        int row=Math.floorDiv(y-g.y(0),g.row()),col=Math.floorDiv(x-g.x(0),g.column());
+        if(row<0||row>=t.values.length||col<0||col>=t.headings.length)return null;
         return new int[]{t.firstRow+row,t.firstColumn+col};
     }
-    public static int tableHeader(int x,int y,HardwareModeSession.GridData t){
-        if(t==null||!"Table".equals(t.kind)||y<129||y>=147)return -1;
-        int cols=t.headings.length;
-        if(cols==0)return -1;
-        int cellW=(384-37-26)/cols;
-        int col=Math.floorDiv(x-63,cellW);
-        if(col<0||col>=cols||x>=63+cellW*cols)return -1;
+    public static int tableHeader(int x,int y,HardwareModeSession.GridData t){return tableHeader(x,y,t,false);}
+    public static int tableHeader(int x,int y,HardwareModeSession.GridData t,boolean physical){
+        if(t==null||!"Table".equals(t.kind)||t.headings.length==0)return -1;
+        DataGrid g=dataGrid(t,physical);
+        if(y<g.top()||y>=g.y(0))return -1;
+        int col=Math.floorDiv(x-g.x(0),g.column());
+        if(col<0||col>=t.headings.length)return -1;
         String h=t.headings[col];
         return "f(x)".equals(h)||"g(x)".equals(h)?col:-1;
     }

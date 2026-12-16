@@ -8,7 +8,7 @@ expected={}
 for line in manifest.read_text(encoding='utf-8').splitlines():
     digest, path=line.split('  ',1)
     expected[path]=digest
-ignored={'desktop/build','desktop/dist','desktop/native-packages','hf8-user-data','.git'}
+ignored={'desktop/build','desktop/dist','desktop/native-packages','hf8-user-data','hf9-user-data','hf10-user-data','.git'}
 def skip(p):
     return any(p==x or p.startswith(x+'/') for x in ignored) or p=='SOURCE_SHA256SUMS.txt'
 actual={p.relative_to(root).as_posix():p for p in root.rglob('*') if p.is_file() and not skip(p.relative_to(root).as_posix())}

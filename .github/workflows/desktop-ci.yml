@@ -1,10 +1,12 @@
-name: Desktop build and targeted regression
+name: Desktop build and regression
 on:
   push:
   pull_request:
   workflow_dispatch:
+
 permissions:
   contents: read
+
 jobs:
   desktop:
     strategy:
@@ -21,13 +23,19 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-      - if: runner.os == 'Linux'
-        run: bash scripts/verify_hf8_targeted.sh
-      - if: runner.os == 'Windows'
+      - name: Build and self-test (Linux)
+        if: runner.os == 'Linux'
+        run: bash scripts/build_desktop.sh
+      - name: Build and self-test (Windows)
+        if: runner.os == 'Windows'
         shell: powershell
-        run: .\scripts\verify_hf8_targeted.ps1
+        run: .\scripts\build_desktop.ps1
+      - name: Calculator workflow and LCD regressions
+        run: python scripts/test_mode_audit.py
+      - name: HF10 headless verification
+        run: python scripts/test_hf10.py
       - uses: actions/upload-artifact@v4
         with:
-          name: ArcMathStudio-HF8-${{ runner.os }}
-          path: desktop/dist/ArcMathStudio-Desktop-v4.26.18.jar
+          name: ArcMathStudio-${{ runner.os }}
+          path: desktop/dist/ArcMathStudio-Desktop-v4.26.19.jar
           if-no-files-found: error

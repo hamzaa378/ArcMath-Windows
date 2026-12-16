@@ -1,0 +1,16 @@
+# HF10 Stage 4A — v4.26.19
+
+Intermediate Java 17 desktop source candidate. The protected HF9 tree and binary remain the reference baseline. No recording archives retrieved; Stage 3C ledger remains 8/19 archives, 710/4205 images reviewed. Physical acceptance remains unreviewed.
+
+## Implemented
+- CW-only LCD policy: four visible menu rows, common rendering and hit-testing geometry, scrolling and submenu indicators, without imposing CW layout on ES, DJ, MJ or Advanced. Existing non-CW geometry helper remains in use for those profiles.
+- CW idle vertical cursor, right-aligned scalar and Ans results, numeric page sizing shared by painting and keyboard navigation (20 columns x 2 rows), scientific superscript exponent layout, generic ellipsis avoided for this numeric viewport. Existing natural MathIO expression/results retained. Not all grid or structured numeric outputs have been audited for overflow.
+- Base-N idle radix label and FORMAT prompt, complete grouped 32-bit binary display, hexadecimal/octal result fit, separate invalid-digit error and Back recovery. Fixed initial negative signed-minimum input incorrectly continuing from zero. Eight specified signed values round-trip across all four bases.
+- Matrix/Vector initial TOOLS guidance and caret, visible default dimensions, submenu arrows and RIGHT navigation, existing four-register VARIABLE and contextual CATALOG retained.
+- Equation/Inequality polynomial superscripts; fixed discovered CW quartic editor limiting visible coefficients to four and rendering cubic. Five coefficients now visible/editable including mouse hit region.
+- Dedicated CW scalar Math ERROR and Syntax ERROR screens and Base-N error display. Error state preserves expression, answer and memory. Back, F6, Alt+Left, LEFT, RIGHT and Enter recover in supported native flows; AC clears. Parser supplies offsets for syntax tokens and division by zero (including nested divisor). Existing navigator used as fallback where appropriate. Domain and externally registered-function spans not comprehensive; fallback explicitly distinguished from parser location.
+- CW Table empty selected cell no longer falsely synthesizes Not Defined when registered function awaits input; real unregistered notice retained. Exact physical wording REVIEW. Fractional range generation and edited-row recalculation tested.
+- HOME truncated Distribution label and redundant header/footer corrected; exact full HOME geometry, physical rocker, solar panel/key legends and all display details remain open.
+
+## Acceptance
+Three new programs: 395 model/geometry assertions, 163 actual offscreen rendering/hit-test assertions, 26 native Swing Robot assertions (plus repeat 26 at simulated 125% Java UI scaling). All passed on Linux Java 21 targeting Java 17. 58 historical tests unchanged; all 62 Java test/evidence sources compile. Historical gate 14/15 (831 assertions in the 14 passing programs), one V4278HardwareCoreTest failure due to old endpoint-recovery sequence; historical CrossProfileAndroidFlowTest separately exits 1 at unconditional fixed decimal inequality expectation. No failure omitted. See VERIFICATION.md. No Windows native, hardware, GitHub CI or native installer acceptance yet.

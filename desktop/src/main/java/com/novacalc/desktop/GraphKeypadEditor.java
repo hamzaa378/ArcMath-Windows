@@ -9,6 +9,7 @@ import java.util.function.Consumer;
  * This is a presentation/input state machine, NOT a mathematical parser.
  */
 public final class GraphKeypadEditor {
+    static final String TITLE="ENHANCED • GRAPH INPUT";
     private static final String[] LABELS={"Plot type","f(x) / x(t) / r(θ)","y(t)","From","To","Table rows"};
     private static final String[] KINDS={"y=f(x)","Parametric x(t),y(t)","Polar r(θ)"};
     private final String[] values={KINDS[0],"x^2","sin(t)","-5","5","11"};
@@ -32,6 +33,10 @@ public final class GraphKeypadEditor {
     public void selectField(int index){
         if(index<0||index>=values.length)throw new IllegalArgumentException("Graph input index");
         active=index;caret=values[active].length();overwriting=false;error="";menu=false;changed.run();
+    }
+    void chooseCommand(int index){
+        if(!menu||index<0||index>=COMMANDS.length)return;
+        menuIndex=index;press("EXE");
     }
     public void setError(String message){error=message==null?"":message;changed.run();}
     private void move(int delta){
@@ -103,7 +108,7 @@ public final class GraphKeypadEditor {
     }
     public HardwareModeSession.View view(){
         if(menu)return new HardwareModeSession.View("ENHANCED GRAPH • TOOLS",COMMANDS.clone(),menuIndex,0,
-                "▲▼ choose  EXE run  BACK cancel");
+                "▲▼ choose  EXE run  BACK cancel",null,true,new boolean[0],false);
         String[] lines=new String[LABELS.length];
         for(int i=0;i<lines.length;i++){
             String value=values[i];
@@ -113,7 +118,7 @@ public final class GraphKeypadEditor {
             }
             lines[i]=LABELS[i]+": "+value;
         }
-        return new HardwareModeSession.View("ENHANCED • GRAPH INPUT",lines,active,0,
-                error.isEmpty()?"Physical keys edit • ▲▼ field  EXE next  TOOLS operations":error);
+        return new HardwareModeSession.View(TITLE,lines,active,0,
+                error.isEmpty()?"▲▼ Field   EXE Next   Ctrl+Enter Plot":error);
     }
 }

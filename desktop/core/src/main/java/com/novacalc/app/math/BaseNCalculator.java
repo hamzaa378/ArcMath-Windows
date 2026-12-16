@@ -35,7 +35,9 @@ public final class BaseNCalculator {
             case BIN:choose(BaseNMath.Base.OCT);break;
             default:choose(BaseNMath.Base.DEC);}
     }
-    public void insert(String token){
+    public void insert(String token){insert(token,true);}
+    /** Idle CW entry has no prior displayed result to continue. */
+    public void insert(String token,boolean continueResult){
         if(token==null||token.isEmpty())return;
         String value=token.toUpperCase(Locale.ROOT);
         if(value.equals(".")||value.equals("×10ˣ")||value.equals("^"))
@@ -50,7 +52,7 @@ public final class BaseNCalculator {
                 value.equals(" AND ")||value.equals(" OR ")||value.equals(" XOR ")||value.equals(" XNOR ");
         // Reject an overlong key token before changing the result flag or
         // replacing the previous calculation. Failed input is atomic.
-        String continued=result&&op?answer():"";
+        String continued=result&&op&&continueResult?answer():"";
         int existing=result?continued.length():input.length();
         if(existing+token.length()>180)throw new IllegalArgumentException("Input is too long");
         if(result){

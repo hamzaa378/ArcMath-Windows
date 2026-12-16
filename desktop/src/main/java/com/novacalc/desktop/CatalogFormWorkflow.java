@@ -85,6 +85,7 @@ final class CatalogFormWorkflow {
     void insert(String text){
         if(stage!=Stage.FIELDS||text==null||text.isEmpty())return;
         String old=fields[field];
+        if(replaceInitial){old="";caret=0;}
         caret=Math.max(0,Math.min(caret,old.length()));
         fields[field]=old.substring(0,caret)+text+old.substring(caret);
         caret+=text.length();replaceInitial=false;
@@ -135,7 +136,11 @@ final class CatalogFormWorkflow {
                 else finish();return;
             default:break;
         }
-        String token=token(key);
+        if(editingFunction()&&("SHIFT".equals(key)||"ALPHA".equals(key))){model.press(key);return;}
+        String token;
+        if(editingFunction()&&model.shift()){
+            model.press("SHIFT");token=com.novacalc.app.math.PhysicalKeyMap.shiftToken(model.cwLayout(),key);
+        }else token=token(key);
         if(token==null)return;
         if(replaceInitial){fields[field]="";caret=0;}
         insert(token);
@@ -143,7 +148,7 @@ final class CatalogFormWorkflow {
     private boolean isExecute(String k){return "EXE".equals(k)||"OK".equals(k)||"=".equals(k);}
     private static String token(String key){
         switch(key){
-            case "×":return "*";case "÷":return "/";case "−":case "(-)":return "-";
+            case "×":return "*";case "÷":case "a b/c":return "/";case "−":case "(-)":return "-";
             case "x²":return "^2";case "xʸ":return "^";
             case "√":return "sqrt(";case "Ans":return "ans";case "π":return "π";
             case "sin":case "cos":case "tan":case "ln":case "log":return key+"(";
@@ -247,7 +252,10 @@ final class CatalogFormWorkflow {
             selected=regressionTypeIndex;footer="▲▼ select regression   EXE results";
         }else if(stage==Stage.FIELDS){
             lines=new String[labels.length];
-            for(int i=0;i<labels.length;i++)lines[i]=labels[i]+": "+fields[i]+(i==field?"▏":"");
+            for(int i=0;i<labels.length;i++){
+                String v=fields[i];int c=Math.max(0,Math.min(v.length(),caret));
+                lines[i]=labels[i]+": "+(i==field?v.substring(0,c)+"▏"+v.substring(c):v);
+            }
             selected=field;
             if(action.equals("SEXAGESIMAL"))footer="▲▼ fields   ◀ decimal  ▶ dms   EXE";
         }else if(stage==Stage.RESULT){lines=output.split("\\n",-1);footer="BACK edit / return";}

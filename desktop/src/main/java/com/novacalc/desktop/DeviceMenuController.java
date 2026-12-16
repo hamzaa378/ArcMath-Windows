@@ -68,7 +68,7 @@ public final class DeviceMenuController {
     }
     public void press(String key){
         if(!pendingEsFormat.isEmpty()){
-            if("AC".equals(key)||"ON".equals(key)){close();return;}
+            if("AC".equals(key)||"ON".equals(key)||"BACK".equals(key)){close();return;}
             if(key.matches("[0-9]")){
                 int n=Integer.parseInt(key);
                 if(pendingEsFormat.equals("NORM")&&(n<1||n>2))return;
@@ -293,8 +293,8 @@ public final class DeviceMenuController {
         });
     }
     public void format(){
-        if(!model.cwLayout()||!model.showingResult())return;
-        int[] actions=CwFormatMenu.actions(model.answer(),"Complex".equals(model.mode()));
+        if(!model.cwLayout()||!model.validResultForFormat())return;
+        int[] actions=CwFormatMenu.actions(model.visibleScalar(),"Complex".equals(model.mode()));
         if(actions.length==0)return;
         start("CW • FORMAT",CwFormatMenu.labels(actions),i->{
             action.accept("FORMAT:"+actions[i]);close();

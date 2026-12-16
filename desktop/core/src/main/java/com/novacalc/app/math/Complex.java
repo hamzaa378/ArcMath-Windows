@@ -37,6 +37,7 @@ public final class Complex {
             if (p.im == 0 && p.re > 0) return ZERO;
             throw new ArithmeticException("Undefined zero power");
         }
+        if(im==0&&p.im==0&&(re>0||p.re==Math.rint(p.re)))return real(Math.pow(re,p.re));
         return log().mul(p).exp();
     }
     public Complex sqrt() {

@@ -25,12 +25,12 @@ public final class MathIOEvaluator {
     }
     private static final class Token {
         final String symbol;
-        final Complex value;
-        Token(String symbol,Complex value){this.symbol=symbol;this.value=value;}
+        final Complex value; final int start,end;
+        Token(String symbol,Complex value,int start,int end){this.symbol=symbol;this.value=value;this.start=start;this.end=end;}
         boolean atom(){return value!=null;}
     }
-    private static Token atom(Complex value){return new Token(null,value);}
-    private static Token operator(String text){return new Token(text,null);}
+    private static Token atom(Complex value,int start,int end){return new Token(null,value,start,end);}
+    private static Token operator(String text,int start,int end){return new Token(text,null,start,end);}
 
     public static Result calculate(MathIODocument doc,Expression.Angle angle,
                                    Map<String,Complex> vars,Map<String,String> definitions){
@@ -107,20 +107,20 @@ public final class MathIOEvaluator {
             if(node.type==MathIODocument.Type.TEMPLATE||node.type==MathIODocument.Type.FUNCTION)
                 return call(node);
             if(node.type==MathIODocument.Type.TEXT){
-                List<Token> lex=new ArrayList<>();textTokens(node.literal,lex);
-                return new Infix(lex).evaluate();
+                List<Token> lex=new ArrayList<>();textTokens(node.literal,lex,node.start);
+                return new Infix(lex,node.end).evaluate();
             }
             if(node.type==MathIODocument.Type.SEQUENCE){
                 ArrayList<Token> all=new ArrayList<>();
                 for(MathIODocument.Node child:node.children){
-                    if(child.type==MathIODocument.Type.TEXT)textTokens(child.literal,all);
-                    else if(child.type==MathIODocument.Type.OPERATOR)all.add(operator(child.literal));
+                    if(child.type==MathIODocument.Type.TEXT)textTokens(child.literal,all,child.start);
+                    else if(child.type==MathIODocument.Type.OPERATOR)all.add(operator(child.literal,child.start,child.end));
                     else if(child.type==MathIODocument.Type.TEMPLATE&&
                              child.templateKind==MathTemplateTree.Kind.POWER&&child.children.size()==1){
-                        all.add(operator("^"));all.add(atom(eval(child.children.get(0))));
-                    }else all.add(atom(eval(child)));
+                        all.add(operator("^",child.start,child.start+1));var power=child.children.get(0);all.add(atom(eval(power),power.start,power.end));
+                    }else all.add(atom(eval(child),child.type==MathIODocument.Type.GROUP?child.start+1:child.start,child.end));
                 }
-                return new Infix(all).evaluate();
+                return new Infix(all,node.end).evaluate();
             }
             throw new NotSupported();
         }
@@ -129,7 +129,9 @@ public final class MathIOEvaluator {
             if(node.type==MathIODocument.Type.TEMPLATE){
                 switch(node.templateKind){
                     case FRACTION:
-                        require(node,2);return eval(node.children.get(0)).div(eval(node.children.get(1)));
+                        require(node,2);Complex numerator=eval(node.children.get(0)), denominator=eval(node.children.get(1));
+                        if(denominator.re==0&&denominator.im==0)throw new ExpressionFailureLocation.Math("Division by zero",node.children.get(1).start);
+                        return numerator.div(denominator);
                     case POWER:
                         require(node,2);return eval(node.children.get(0)).pow(eval(node.children.get(1)));
                     case MIXED:{
@@ -169,7 +171,9 @@ public final class MathIOEvaluator {
                 }
                 Map<String,Complex> bound=new java.util.HashMap<>(variables);
                 bound.put("x",first);
-                return new Evaluator(angle,bound,definitions,recursion+1,registered).eval(definition.root());
+                try{return new Evaluator(angle,bound,definitions,recursion+1,registered).eval(definition.root());}
+                catch(ExpressionFailureLocation.Syntax e){throw new IllegalArgumentException(e.getMessage(),e);}
+                catch(ExpressionFailureLocation.Math e){throw new ArithmeticException(e.getMessage());}
             }
             return Expression.evalCall(name,first,second,angle,variables,definitions);
         }
@@ -215,7 +219,7 @@ public final class MathIOEvaluator {
         }
         private void require(MathIODocument.Node n,int size){if(n.children.size()!=size)throw new NotSupported();}
         private double real(Complex n){if(Math.abs(n.im)>1e-10)throw new IllegalArgumentException("Real number expected");return n.re;}
-        private void textTokens(String raw,List<Token> out){
+        private void textTokens(String raw,List<Token> out,int base){
             int i=0;
             while(i<raw.length()){
                 char c=raw.charAt(i);
@@ -223,11 +227,11 @@ public final class MathIOEvaluator {
                 if(Character.isDigit(c)||c=='.'){
                     int start=i;boolean dot=c=='.',digits=Character.isDigit(c);i++;
                     while(i<raw.length()&&(Character.isDigit(raw.charAt(i))||raw.charAt(i)=='.')){
-                        if(raw.charAt(i)=='.'){if(dot)throw new IllegalArgumentException("Invalid number");dot=true;}
+                        if(raw.charAt(i)=='.'){if(dot)throw new ExpressionFailureLocation.Syntax("Invalid number",base+i);dot=true;}
                         else digits=true;
                         i++;
                     }
-                    if(!digits)throw new IllegalArgumentException("Invalid number");
+                    if(!digits)throw new ExpressionFailureLocation.Syntax("Invalid number",base+start);
                     if(i<raw.length()&&(raw.charAt(i)=='E'||raw.charAt(i)=='e')){
                         int old=i,j=i+1;
                         if(j<raw.length()&&(raw.charAt(j)=='+'||raw.charAt(j)=='-'))j++;
@@ -235,19 +239,19 @@ public final class MathIOEvaluator {
                         while(j<raw.length()&&Character.isDigit(raw.charAt(j)))j++;
                         if(j>expStart)i=j;else i=old;
                     }
-                    try{out.add(atom(Complex.real(Double.parseDouble(raw.substring(start,i)))));}
-                    catch(NumberFormatException err){throw new IllegalArgumentException("Invalid number");}
+                    try{out.add(atom(Complex.real(Double.parseDouble(raw.substring(start,i))),base+start,base+i));}
+                    catch(NumberFormatException err){throw new ExpressionFailureLocation.Syntax("Invalid number",base+start);}
                     continue;
                 }
-                if(c=='π'){out.add(atom(Complex.real(Math.PI)));i++;continue;}
-                if(c=='('||c==')'||c==','||c==':'||c==';')throw new IllegalArgumentException("Unexpected character: "+c);
-                if("+-−*/×÷^!%°∠".indexOf(c)>=0){out.add(operator(String.valueOf(c)));i++;continue;}
+                if(c=='π'){out.add(atom(Complex.real(Math.PI),base+i,base+i+1));i++;continue;}
+                if(c=='('||c==')'||c==','||c==':'||c==';')throw new ExpressionFailureLocation.Syntax("Unexpected character: "+c,base+i);
+                if("+-−*/×÷^!%°∠".indexOf(c)>=0){out.add(operator(String.valueOf(c),base+i,base+i+1));i++;continue;}
                 if(Character.isLetter(c)||c=='_'){
                     if(raw.regionMatches(true,i,"nPr",0,3)){
-                        out.add(operator("npr"));i+=3;continue;
+                        out.add(operator("npr",base+i,base+i+3));i+=3;continue;
                     }
                     if(raw.regionMatches(true,i,"nCr",0,3)){
-                        out.add(operator("ncr"));i+=3;continue;
+                        out.add(operator("ncr",base+i,base+i+3));i+=3;continue;
                     }
                     int start=i++;
                     while(i<raw.length()&&(Character.isLetterOrDigit(raw.charAt(i))||raw.charAt(i)=='_'))i++;
@@ -259,24 +263,24 @@ public final class MathIOEvaluator {
                         else if(name.equals("e"))v=Complex.real(Math.E);
                         else if(name.equals("i"))v=Complex.I;
                         else if(name.equals("rand"))v=Complex.real(new java.util.Random().nextInt(1000)/1000.0);
-                        else throw new IllegalArgumentException("Unknown symbol: "+name);
+                        else throw new ExpressionFailureLocation.Syntax("Unknown symbol: "+name,base+start);
                     }
-                    out.add(atom(v));continue;
+                    out.add(atom(v,base+start,base+i));continue;
                 }
                 throw new NotSupported();
             }
         }
         private final class Infix {
-            final List<Token> tokens;int at;
-            Infix(List<Token> tokens){this.tokens=tokens;}
+            final List<Token> tokens;int at; final int end;
+            Infix(List<Token> tokens,int end){this.tokens=tokens;this.end=end;}
             boolean take(String symbol){
                 if(at<tokens.size()&&!tokens.get(at).atom()&&tokens.get(at).symbol.equals(symbol)){
                     at++;return true;
                 }return false;
             }
             Complex evaluate(){
-                if(tokens.isEmpty())throw new IllegalArgumentException("Expression incomplete");
-                Complex value=sum();if(at!=tokens.size())throw new NotSupported();return value;
+                if(tokens.isEmpty())throw new ExpressionFailureLocation.Syntax("Expression incomplete",end);
+                Complex value=sum();if(at!=tokens.size())throw new ExpressionFailureLocation.Syntax("Unsupported expression syntax",tokens.get(at).start);return value;
             }
             Complex sum(){Complex left=term();for(;;){
                 if(take("+"))left=left.add(term());
@@ -288,7 +292,12 @@ public final class MathIOEvaluator {
             // 6÷2(1+2) = 1 and 6÷2π = 3/π (CW manual examples).
             Complex term(){Complex left=permutation();for(;;){
                 if(take("*")||take("×"))left=left.mul(permutation());
-                else if(take("/")||take("÷"))left=left.div(permutation());
+                else if(take("/")||take("÷")){
+                    int start=at<tokens.size()?tokens.get(at).start:end;
+                    Complex divisor=permutation();
+                    if(divisor.re==0&&divisor.im==0)throw new ExpressionFailureLocation.Math("Division by zero",start);
+                    left=left.div(divisor);
+                }
                 else return left;
             }}
             Complex permutation(){Complex left=implicit();for(;;){
@@ -334,7 +343,7 @@ public final class MathIOEvaluator {
                 }
                 else return v;
             }}
-            Complex atomValue(){if(at>=tokens.size()||!tokens.get(at).atom())throw new IllegalArgumentException("Expression incomplete");
+            Complex atomValue(){if(at>=tokens.size()||!tokens.get(at).atom())throw new ExpressionFailureLocation.Syntax("Expression incomplete",at<tokens.size()?tokens.get(at).start:end);
                 return tokens.get(at++).value;}
         }
     }

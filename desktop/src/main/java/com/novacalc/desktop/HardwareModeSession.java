@@ -53,6 +53,10 @@ public final class HardwareModeSession {
     private static final int STAT_RESULT_ROWS_VISIBLE=6;
     private String notice = "";
     private String statCalcInput="",statCalcResult="";
+    private int statCalcCaret,statGridOffset;
+    private String lastStatExpression="",lastStatAnswer="",previousStatExpression="",previousStatAnswer="";
+    private Screen statResultsBack=Screen.STAT_GRID;
+    private boolean statRegressionFromCalc;
     private static final String[] CW_STAT_VARIABLES={"A","B","C","D","E","F","x","y","z"};
     private String statStoreVariable="A";
     /** Android categorized CW catalog path, independent of ES SHIFT+1. */
@@ -183,23 +187,69 @@ public final class HardwareModeSession {
         return full.append("\nResult:\n").append(result).toString();
     }
 
+    private boolean physicalStats(){return model.profile()==DesktopModel.Profile.CW;}
+    private StatisticsTable newStatisticsTable(boolean paired,boolean freq){
+        statGridOffset=0;
+        return new StatisticsTable(model.cwLayout(),paired,freq,!model.enhanced());
+    }
+    private int statisticsVisibleRows(){return physicalStats()?4:model.enhanced()?7:3;}
+    private int firstStatisticsRow(int visible){
+        if(model.enhanced())return Math.max(0,Math.min(statistics.row()-1,statistics.rows()-visible));
+        int selected=statistics.row();
+        if(selected<statGridOffset)statGridOffset=selected;
+        else if(selected>=statGridOffset+visible)statGridOffset=selected-visible+1;
+        statGridOffset=Math.max(0,Math.min(statGridOffset,statistics.rows()-visible));
+        return statGridOffset;
+    }
     private void startStatistics(int type){
         boolean paired=model.cwLayout()?type==1:type>0;
         statRegression=model.cwLayout()?"LINEAR":type==0?"LINEAR":StatisticsTable.REGRESSIONS[type-1];
-        statistics=new StatisticsTable(model.cwLayout(),paired,statFrequency);
+        // On ES, changing the model of a paired regression keeps the same X/Y data.
+        if(statistics==null||statistics.paired!=paired||statistics.frequency!=statFrequency)
+            statistics=newStatisticsTable(paired,statFrequency);
         statDraft="";statTyping=false;selection=0;screen=Screen.STAT_GRID;notice="";
     }
     private void enterStatisticsCalc(){
         if(statistics==null)throw new IllegalStateException("Enter STAT data first");
-        statCalcInput="";statCalcResult="";screen=Screen.STAT_CALC;
+        statCalcInput="";statCalcResult="";statCalcCaret=0;
+        lastStatExpression=lastStatAnswer=previousStatExpression=previousStatAnswer="";
+        screen=Screen.STAT_CALC;
         selection=0;notice="";
+    }
+    private void insertStatCalc(String token){
+        if(token==null||token.isEmpty())return;
+        if(!statCalcResult.isEmpty()){
+            boolean continuation=token.matches("[+*/^%-].*")||java.util.Set.of("!","→t","ŷ","x̂","x̂₁","x̂₂").contains(token);
+            statCalcInput=continuation?"ans":"";
+            statCalcCaret=statCalcInput.length();
+            statCalcResult="";
+        }
+        if(statCalcInput.length()+token.length()>256)return;
+        statCalcInput=statCalcInput.substring(0,statCalcCaret)+token+statCalcInput.substring(statCalcCaret);
+        statCalcCaret+=token.length();
+    }
+    private void insertStatCommand(String token){
+        if(screenBeforeTools!=Screen.STAT_CALC)enterStatisticsCalc();
+        else screen=Screen.STAT_CALC;
+        insertStatCalc(token);
+    }
+    private void syncEsFrequency(){
+        if(model.cwLayout()||statFrequency==model.statFrequencyDefault())return;
+        statFrequency=model.statFrequencyDefault();
+        if(statistics!=null){
+            statistics=newStatisticsTable(statistics.paired,statFrequency);
+            statDraft="";statTyping=false;statCalcInput="";statCalcResult="";statCalcCaret=0;
+            screen=Screen.STAT_GRID;selection=0;
+        }
     }
     private String[] options(){return statistics!=null&&statistics.paired?STAT_OPTIONS_2:STAT_OPTIONS_1;}
     private String[] choices(){switch(screen){
         case TYPE:return model.cwLayout()?TYPES_CW:TYPES_ES;
         case STAT_OPTIONS:return options();
         case STAT_TOOLS:
-            if(model.cwLayout())return CW_STAT_TOOLS;
+            if(model.cwLayout())return screenBeforeTools==Screen.STAT_CALC?
+                (statistics.paired?new String[]{"2-Var Results","Reg Results","Select Reg Type","Data Editor"}:
+                    new String[]{"1-Var Results","Data Editor"}):CW_STAT_TOOLS;
             String[] titles=(screenBeforeTools==Screen.STAT_CALC?ES_STAT_CALC_TOOLS:ES_STAT_EDITOR_TOOLS).clone();
             titles[screenBeforeTools==Screen.STAT_CALC?4:6]=statistics!=null&&statistics.paired?"Reg":"Distr";
             return titles;
@@ -222,28 +272,28 @@ public final class HardwareModeSession {
             case TYPE:startStatistics(selection);return;
             case OPERATION:startOperation(selection);return;
             case STAT_OPTIONS:
-                if(selection==0){showStatsResults(false);return;}
-                if(statistics.paired && selection==1){statRegressionForCalc=false;screen=Screen.STAT_REGRESSIONS;selection=0;return;}
+                if(selection==0){statResultsBack=Screen.STAT_GRID;showStatsResults(false);return;}
+                if(statistics.paired && selection==1){statRegressionFromCalc=false;statResultsBack=Screen.STAT_GRID;statRegressionForCalc=false;screen=Screen.STAT_REGRESSIONS;selection=0;return;}
                 // Android CW 2-variable Statistics Calc requires an explicit
                 // regression-type selection before opening the expression LCD.
                 if(model.cwLayout()&&statistics.paired){
-                    statRegressionForCalc=true;screen=Screen.STAT_REGRESSIONS;selection=0;return;
+                    statRegressionFromCalc=false;statRegressionForCalc=true;screen=Screen.STAT_REGRESSIONS;selection=0;return;
                 }
                 enterStatisticsCalc();return;
             case STAT_TOOLS:selectStatisticsTool();return;
             case STAT_TOOL_DETAIL:selectStatDetail();return;
             case STAT_CONFIRM:
-                if(selection==1){statistics=new StatisticsTable(model.cwLayout(),statistics.paired,statistics.frequency);
+                if(selection==1){statistics=newStatisticsTable(statistics.paired,statistics.frequency);
                     statDraft="";statTyping=false;}
                 screen=Screen.STAT_GRID;selection=0;return;
             case STAT_REGRESSIONS:
                 statRegression=StatisticsTable.REGRESSIONS[selection];
-                if(statRegressionForCalc){enterStatisticsCalc();}
+                if(statRegressionForCalc){if(statRegressionFromCalc)screen=Screen.STAT_CALC;else enterStatisticsCalc();}
                 else showStatsResults(true);
                 return;
             case STAT_CATALOG:
                 if(model.cwLayout()&&statCatalogNode!=null){selectStatisticsCatalog();return;}
-                statCalcInput+=STAT_CATALOG[selection];screen=Screen.STAT_CALC;return;
+                insertStatCalc(STAT_CATALOG[selection]);screen=Screen.STAT_CALC;return;
             case STAT_STORE_VARIABLES:
                 statStoreVariable=CW_STAT_VARIABLES[selection];screen=Screen.STAT_STORE_ACTION;selection=0;return;
             case STAT_STORE_ACTION:
@@ -284,7 +334,7 @@ public final class HardwareModeSession {
                 if(evaluated==null||!evaluated.finite()||Math.abs(evaluated.im)>1e-10)
                     throw new IllegalArgumentException("Statistic unavailable for the current observations");
                 if(screen!=Screen.STAT_CALC)enterStatisticsCalc();
-                statCalcInput+=token;notice="";
+                insertStatCalc(token);notice="";
                 return true;
             }
             if("STAT_NORM".equals(action)||"STAT_STANDARDIZE".equals(action)||
@@ -299,7 +349,7 @@ public final class HardwareModeSession {
 
     private void openStatisticsCatalog(){
         statCatalogHistory.clear();
-        statCatalogNode=CatalogModel.root("Statistics",true,statistics!=null&&statistics.paired);
+        statCatalogNode=CatalogModel.root("Statistics",true,statistics!=null&&statistics.paired,physicalStats()?statRegression:null);
         screen=Screen.STAT_CATALOG;selection=0;
     }
     private void selectStatisticsCatalog(){
@@ -315,24 +365,25 @@ public final class HardwareModeSession {
             Map<String,Complex> stats=StatisticsExpressions.variables(statistics,statRegression);
             if(!stats.containsKey(token.toLowerCase(java.util.Locale.ROOT)))
                 throw new IllegalArgumentException("Statistic unavailable for the current observations");
-            statCalcInput+=token;
+            insertStatCalc(token);
         }else if(action.startsWith("INSERT:")){
-            statCalcInput+=action.substring("INSERT:".length());
+            insertStatCalc(action.substring("INSERT:".length()));
         }else if(action.startsWith("CAT_CONST:")){
             String[] parts=action.substring("CAT_CONST:".length()).split(":");
-            statCalcInput+=Double.toString(CwCatalogData.constant(
-                Integer.parseInt(parts[0]),Integer.parseInt(parts[1])));
+            insertStatCalc(Double.toString(CwCatalogData.constant(
+                Integer.parseInt(parts[0]),Integer.parseInt(parts[1]))));
         }else if(action.startsWith("CAT_CONVERT:")){
             String[] parts=action.substring("CAT_CONVERT:".length()).split(":");
             statCalcInput=CwCatalogData.applyExpression(Integer.parseInt(parts[0]),
                 Integer.parseInt(parts[1]),statCalcInput);
+            statCalcCaret=statCalcInput.length();statCalcResult="";
         }else if("STAT_NORM".equals(action)||"STAT_STANDARDIZE".equals(action)||"STAT_ESTIMATE".equals(action)){
             statForm=new CatalogFormWorkflow(model,action,statistics,statRegression);
             screen=Screen.STAT_FORM;selection=0;statCatalogNode=null;statCatalogHistory.clear();return;
-        }else if("RANDOM_INTEGER".equals(action))statCalcInput+="ranint(";
-        else if("ROUND_OFF".equals(action))statCalcInput+="rnd(";
+        }else if("RANDOM_INTEGER".equals(action))insertStatCalc("ranint(");
+        else if("ROUND_OFF".equals(action))insertStatCalc("rnd(");
         else if("STAT_REG".equals(action)){
-            statRegressionForCalc=true;screen=Screen.STAT_REGRESSIONS;selection=0;
+            statRegressionForCalc=true;statRegressionFromCalc=true;screen=Screen.STAT_REGRESSIONS;selection=0;
             statCatalogHistory.clear();statCatalogNode=null;return;
         }else{
             notice="Unavailable in Statistics Calc: "+entry.label;
@@ -382,6 +433,17 @@ public final class HardwareModeSession {
     private void selectStatisticsTool(){
         String[] top=choices();
         statToolGroup=top[selection];selection=0;
+        if(model.cwLayout()&&screenBeforeTools==Screen.STAT_CALC){
+            switch(statToolGroup){
+                case "1-Var Results":case "2-Var Results":
+                    statResultsBack=Screen.STAT_CALC;showStatsResults(false);return;
+                case "Reg Results":
+                    statResultsBack=Screen.STAT_CALC;showStatsResults(true);return;
+                case "Select Reg Type":
+                    statRegressionForCalc=true;statRegressionFromCalc=true;screen=Screen.STAT_REGRESSIONS;return;
+                case "Data Editor":screen=Screen.STAT_GRID;return;
+            }
+        }
         if(!model.cwLayout()){
             if(statToolGroup.equals("Type")){screen=Screen.TYPE;return;}
             if(statToolGroup.equals("Data")){screen=Screen.STAT_GRID;return;}
@@ -404,35 +466,25 @@ public final class HardwareModeSession {
                         // Android resets observations when the frequency column is changed.
                         statFrequency=next;
                         model.setStatFrequencyDefault(next);
-                        statistics=new StatisticsTable(model.cwLayout(),statistics.paired,next);
+                        statistics=newStatisticsTable(statistics.paired,next);
                     }
                     screen=Screen.STAT_GRID;break;
                 }
                 case "Sort":statistics.sortBy(selection/2,selection%2==0);screen=Screen.STAT_GRID;break;
                 case "Sum":case "Var":case "MinMax":{
-                    String label=statDetailChoices()[selection];
                     String[] key=statToolGroup.equals("Sum")?
                         (statistics.paired?new String[]{"sumX2","sumX","sumY2","sumY","sumXY","sumX3","sumX2Y","sumX4"}:new String[]{"sumX2","sumX"}):
                         statToolGroup.equals("Var")?
                         (statistics.paired?new String[]{"n","meanX","popSdX","sampleSdX","meanY","popSdY","sampleSdY"}:new String[]{"n","meanX","popSdX","sampleSdX"}):
                         (statistics.paired?new String[]{"minX","maxX","minY","maxY"}:new String[]{"minX","maxX"});
-                    Map<String,Complex> stats=StatisticsExpressions.variables(statistics,statRegression);
-                    String statToken=StatisticsExpressions.token(key[selection]);
-                    Complex v=stats.get(statToken.toLowerCase(java.util.Locale.ROOT));
-                    if(v==null)throw new IllegalArgumentException("Stat variable unavailable: "+key[selection]);
-                    // Android statisticsCatalogValue inserts the live variable
-                    // in STAT Calc (including early access from the ES editor),
-                    // rather than opening a standalone result/details page.
-                    enterStatisticsCalc();statCalcInput+=statToken;break;
+                    insertStatCommand(StatisticsExpressions.token(key[selection]));break;
                 }
                 case "Distr / Reg":case "Distr":case "Reg":
                     if(statistics.paired&&!model.cwLayout()){
                         String command=statDetailChoices()[selection];
-                        String prior=screenBeforeTools==Screen.STAT_CALC?statCalcInput:"";
-                        enterStatisticsCalc();
-                        statCalcInput=prior+switch(command){case "A"->"regA";case "B"->"regB";case "C"->"regC";case "r"->"regR";default->command;};
+                        insertStatCommand(switch(command){case "A"->"regA";case "B"->"regB";case "C"->"regC";case "r"->"regR";default->command;});
                     }else if(statistics.paired){screen=Screen.STAT_REGRESSIONS;selection=0;}
-                    else{statCalcInput+=new String[]{"p(","q(","r(","statt("}[selection];screen=Screen.STAT_CALC;}
+                    else insertStatCommand(new String[]{"p(","q(","r(","statt("}[selection]);
                     break;
             }
         }catch(RuntimeException ex){notice="ERROR: "+ex.getMessage();return;}
@@ -442,7 +494,7 @@ public final class HardwareModeSession {
         if(!statTyping)return;
         if(statDraft.trim().isEmpty())statistics.clear(statistics.row(),statistics.col());
         else {
-            Complex v=Expression.eval(statDraft,model.angle(),model.variables(),model.activeFunctionDefinitions());
+            Complex v=model.physicalNumericValue(Expression.eval(statDraft,model.angle(),model.variables(),model.activeFunctionDefinitions()));
             if(!v.finite()||Math.abs(v.im)>1e-10)throw new IllegalArgumentException("STAT requires a finite real value");
             statistics.set(statistics.row(),statistics.col(),v.re);
         }
@@ -537,11 +589,13 @@ public final class HardwareModeSession {
                 break;
             case STAT_STORE_ACTION:screen=Screen.STAT_STORE_VARIABLES;selection=0;break;
             case STAT_STORE_VARIABLES:screen=Screen.STAT_GRID;selection=0;break;
-            case STAT_REGRESSIONS:screen=Screen.STAT_OPTIONS;selection=0;break;
+            case STAT_REGRESSIONS:screen=statRegressionFromCalc?Screen.STAT_CALC:Screen.STAT_OPTIONS;selection=0;break;
             case STAT_TOOL_DETAIL:screen=Screen.STAT_TOOLS;selection=0;break;
             case STAT_CONFIRM:screen=Screen.STAT_TOOL_DETAIL;selection=0;break;
             case STAT_DETAIL:screen=Screen.STAT_RESULTS;break;
-            case STAT_RESULTS:case STAT_OPTIONS:case STAT_TOOLS:screen=Screen.STAT_GRID;break;
+            case STAT_RESULTS:screen=statResultsBack;break;
+            case STAT_TOOLS:screen=screenBeforeTools;break;
+            case STAT_OPTIONS:screen=Screen.STAT_GRID;break;
             case STAT_GRID:
                 if(model.cwLayout()){commitStat();screen=Screen.STAT_OPTIONS;}
                 else screen=Screen.TYPE;
@@ -559,7 +613,7 @@ public final class HardwareModeSession {
             case "×10ˣ":return "E";case "a b/c":return "/";
             case "sin":case "cos":case "tan":return key+"(";
             case "π":return "π";case "Ans":return "ans";
-            case "S⇔D":return ",";
+            case "x⁻¹":return "^(-1)";
             default:return key.matches("[0-9a-zA-Z.,;:=()^+*/%-]")?key:null;
         }
     }
@@ -567,7 +621,7 @@ public final class HardwareModeSession {
         if(token==null||token.isEmpty())return;
         if(androidFlow!=null)androidFlow.insertCatalogText(token);
         else if(isStatistics()){
-            if(screen==Screen.STAT_CALC)statCalcInput+=token;
+            if(screen==Screen.STAT_CALC)insertStatCalc(token);
             else if(screen==Screen.STAT_GRID){
                 if(!statTyping){statTyping=true;statDraft="";}
                 statDraft+=token;
@@ -592,6 +646,7 @@ public final class HardwareModeSession {
         }
         if("BACK".equals(key)){back();return;}
         if("STAT_SHIFT1".equals(key)&&isStatistics()&&!model.cwLayout()){
+            if(screen!=Screen.STAT_GRID&&screen!=Screen.STAT_CALC)return;
             screenBeforeTools=screen;screen=Screen.STAT_TOOLS;selection=0;return;
         }
         if("ON".equals(key)&&androidFlow==null)return;
@@ -599,6 +654,11 @@ public final class HardwareModeSession {
         if(androidFlow!=null){androidFlow.press(key);return;}
         if(isStatistics()) {handleStatistics(key);return;}
         handleStructured(key);
+    }
+    private String statKeyToken(String key){
+        if(model.shift()){model.press("SHIFT");return PhysicalKeyMap.shiftToken(model.cwLayout(),key);}
+        if(model.alpha()){model.press("ALPHA");return PhysicalKeyMap.alphaToken(key);}
+        return token(key);
     }
     private void handleStatistics(String key){
         if(screen==Screen.STAT_CALC){
@@ -610,44 +670,72 @@ public final class HardwareModeSession {
             if("TOOLS".equals(key)){
                 screenBeforeTools=screen;screen=Screen.STAT_TOOLS;selection=0;return;
             }
-            if("AC".equals(key)){statCalcInput="";statCalcResult="";return;}
-            if("DEL".equals(key)){if(!statCalcInput.isEmpty())statCalcInput=statCalcInput.substring(0,statCalcInput.length()-1);return;}
+            if("AC".equals(key)){
+                statCalcInput="";statCalcResult="";statCalcCaret=0;
+                lastStatExpression=lastStatAnswer=previousStatExpression=previousStatAnswer="";
+                return;
+            }
+            if("LEFT".equals(key)||"RIGHT".equals(key)){
+                boolean replay=!statCalcResult.isEmpty();statCalcResult="";
+                if(replay)statCalcCaret="LEFT".equals(key)?0:statCalcInput.length();
+                else statCalcCaret=Math.max(0,Math.min(statCalcInput.length(),statCalcCaret+("LEFT".equals(key)?-1:1)));
+                return;
+            }
+            if("DEL".equals(key)){
+                if(statCalcCaret>0){statCalcInput=statCalcInput.substring(0,statCalcCaret-1)+statCalcInput.substring(statCalcCaret);statCalcCaret--;}
+                statCalcResult="";return;
+            }
             if("EXE".equals(key)||"=".equals(key)||"OK".equals(key)){
                 try{
                     Map<String,Complex> vars=new LinkedHashMap<>(model.variables());
-                    vars.putAll(StatisticsExpressions.variables(statistics,statRegression));
+                    try{vars.putAll(StatisticsExpressions.variables(statistics,statRegression));}
+                    catch(IllegalArgumentException missingData){/* Pure arithmetic still works. */}
                     Complex v;
                     String suffix=null;
-                    if(!model.cwLayout()&&statistics.paired)for(String candidate:new String[]{"x̂₁","x̂₂","x̂","ŷ"})if(statCalcInput.endsWith(candidate)){suffix=candidate;break;}
+                    for(String candidate:statistics.paired?new String[]{"x̂₁","x̂₂","x̂","ŷ"}:new String[]{"→t"})if(statCalcInput.endsWith(candidate)){suffix=candidate;break;}
                     if(suffix==null)v=Expression.eval(statCalcInput,model.angle(),vars,model.activeFunctionDefinitions());
                     else{
                         String expression=statCalcInput.substring(0,statCalcInput.length()-suffix.length());
                         Complex argument=Expression.eval(expression,model.angle(),vars,model.activeFunctionDefinitions());
                         if(!argument.finite()||Math.abs(argument.im)>1e-10)throw new IllegalArgumentException("Real estimate argument required");
-                        double estimate=suffix.equals("ŷ")?statistics.estimateY(statRegression,argument.re):statistics.estimateX(statRegression,argument.re)[suffix.equals("x̂₂")?1:0];
-                        v=Complex.real(estimate);
+                        if(suffix.equals("→t")){
+                            var stats=statistics.summary();
+                            if(!(stats.popSdX>0))throw new IllegalArgumentException("Population SD must be nonzero");
+                            v=Complex.real((argument.re-stats.meanX)/stats.popSdX);
+                        }else if(suffix.equals("ŷ"))v=Complex.real(statistics.estimateY(statRegression,argument.re));
+                        else{
+                            double[] estimates=statistics.estimateX(statRegression,argument.re);
+                            int index=suffix.equals("x̂₂")?1:0;
+                            if(index>=estimates.length)throw new IllegalArgumentException("No second estimated x");
+                            v=Complex.real(estimates[index]);
+                        }
                     }
-                    if(!v.finite())throw new IllegalArgumentException("Non-finite STAT calculation");
+                    v=model.physicalNumericValue(v);
                     statCalcResult=model.format().complex(v);
+                    if(physicalStats()){
+                        if(!statCalcInput.equals(lastStatExpression)){
+                            previousStatExpression=lastStatExpression;previousStatAnswer=lastStatAnswer;
+                        }
+                        lastStatExpression=statCalcInput;lastStatAnswer=statCalcResult;
+                    }
                     if(!model.enhanced())model.acceptModeComplex(v);
                 }catch(RuntimeException ex){notice="ERROR: "+ex.getMessage();}
                 return;
             }
-            String t=token(key);if(t!=null&&statCalcInput.length()<256)statCalcInput+=t;
+            insertStatCalc(statKeyToken(key));
             return;
         }
         if(screen==Screen.STAT_GRID){
             if("TOOLS".equals(key)){commitStat();screenBeforeTools=screen;screen=Screen.STAT_TOOLS;selection=0;return;}
             if("AC".equals(key)){
-                if(model.cwLayout()){statDraft="";statTyping=false;statistics.clear(statistics.row(),statistics.col());}
-                else{commitStat();enterStatisticsCalc();}
+                if(statTyping){statDraft="";statTyping=false;}
+                else if(!model.cwLayout())enterStatisticsCalc();
+                else {screen=Screen.STAT_OPTIONS;selection=0;}
                 return;
             }
             if("EXE".equals(key)||"=".equals(key)||"OK".equals(key)){
                 if(!statTyping){
                     if(model.cwLayout()){screen=Screen.STAT_OPTIONS;selection=0;}
-                    else if(statistics.row()>0 && statistics.value(statistics.row(),statistics.col())==null &&
-                            statistics.value(statistics.row()-1,0)!=null){enterStatisticsCalc();}
                     else statistics.advance();
                 }else{commitStat();statistics.advance();}
                 return;
@@ -659,25 +747,28 @@ public final class HardwareModeSession {
                 if(statTyping){if(!statDraft.isEmpty())statDraft=statDraft.substring(0,statDraft.length()-1);}
                 else statistics.deleteRow();return;
             }
-            if("CATALOG".equals(key)){
+            if(physicalStats()&&"CATALOG".equals(key))return;
+            if("CATALOG".equals(key)||("VARIABLE".equals(key)&&model.cwLayout())){
                 commitStat();selection=0;
                 if(model.cwLayout())screen=Screen.STAT_STORE_VARIABLES;
                 else {screenBeforeTools=Screen.STAT_GRID;screen=Screen.STAT_TOOLS;}
                 return;
             }
-            String t;
-            if(model.shift()){
-                model.press("SHIFT");
-                if(!model.cwLayout()&&"1".equals(key)){commitStat();screenBeforeTools=screen;screen=Screen.STAT_TOOLS;selection=0;return;}
-                t=model.cwLayout()?PhysicalKeyMap.shiftToken(true,key):null;
-            }else if(model.alpha()){
-                model.press("ALPHA");t=PhysicalKeyMap.alphaToken(key);
-            }else t=token(key);
+            String t=statKeyToken(key);
             if(t!=null){if(!statTyping){statTyping=true;statDraft="";}
                 if(statDraft.length()+t.length()<=44)statDraft+=t;}
             return;
         }
         if(screen==Screen.STAT_RESULTS){
+            if(physicalStats()){
+                int maximum=Math.max(0,((statLabels.size()-1)/STAT_RESULT_ROWS_VISIBLE)*STAT_RESULT_ROWS_VISIBLE);
+                if("UP".equals(key)||"PAGE_UP".equals(key))
+                    statResultsOffset=Math.max(0,statResultsOffset-STAT_RESULT_ROWS_VISIBLE);
+                else if("DOWN".equals(key)||"PAGE_DOWN".equals(key)||"STAT_RESULTS_NEXT".equals(key))
+                    statResultsOffset=Math.min(maximum,statResultsOffset+STAT_RESULT_ROWS_VISIBLE);
+                else if("AC".equals(key))screen=statResultsBack;
+                return;
+            }
             // CalculatorSkin.statisticsResultsMove scrolls the first visible row;
             // no result is selected or highlighted by arrow presses on Android.
             final int maximum=Math.max(0,statLabels.size()-STAT_RESULT_ROWS_VISIBLE);
@@ -686,7 +777,7 @@ public final class HardwareModeSession {
                 statResultsOffset=Math.min(maximum,statResultsOffset+1);
             else if("LEFT".equals(key))statResultsOffset=Math.max(0,statResultsOffset-5);
             else if("RIGHT".equals(key))statResultsOffset=Math.min(maximum,statResultsOffset+5);
-            else if("AC".equals(key)||"BACK".equals(key))screen=Screen.STAT_GRID;
+            else if("AC".equals(key)||"BACK".equals(key))screen=statResultsBack;
             return;
         }
         if(screen==Screen.TYPE||screen==Screen.STAT_OPTIONS||screen==Screen.STAT_TOOLS||screen==Screen.STAT_TOOL_DETAIL||screen==Screen.STAT_CONFIRM||screen==Screen.STAT_REGRESSIONS||screen==Screen.STAT_CATALOG||
@@ -723,13 +814,17 @@ public final class HardwareModeSession {
     }
     private void navigateChoice(String key){
         String[] choices=choices();if(choices.length==0)return;
-        if("AC".equals(key)){screen=Screen.STAT_GRID;selection=0;return;}
+        if("AC".equals(key)){
+            if(screen==Screen.TYPE&&statistics==null)return;
+            back();selection=0;return;
+        }
         if("LEFT".equals(key)&&model.cwLayout()){
             if(screen==Screen.STAT_CATALOG){back();return;}
             if(screen==Screen.STAT_STORE_ACTION){screen=Screen.STAT_STORE_VARIABLES;selection=0;return;}
             if(screen==Screen.STAT_STORE_VARIABLES){screen=Screen.STAT_GRID;selection=0;return;}
             if(screen==Screen.STAT_TOOL_DETAIL)screen=Screen.STAT_TOOLS;
-            else if(screen==Screen.STAT_REGRESSIONS)screen=Screen.STAT_OPTIONS;
+            else if(screen==Screen.STAT_REGRESSIONS)screen=statRegressionFromCalc?Screen.STAT_CALC:Screen.STAT_OPTIONS;
+            else if(screen==Screen.STAT_TOOLS)screen=screenBeforeTools;
             else screen=Screen.STAT_GRID;
             selection=0;return;
         }
@@ -750,11 +845,13 @@ public final class HardwareModeSession {
     }
     /** The LCD owns this screen. View rows are NOT fed to the scalar expression field. */
     public View view(){
+        if(isStatistics())syncEsFrequency();
         if(statForm!=null)return statForm.view();
         if(androidFlow!=null){
             View base=androidFlow.view();
             return new View(base.title,base.lines,base.selected,base.horizontalOffset,base.footer,
-                androidFlow.tableView(),screen()==Screen.ANDROID_MENU,androidFlow.menuChildren(),false);
+                androidFlow.tableView(),screen()==Screen.ANDROID_MENU,androidFlow.menuChildren(),false,
+                androidFlow.stage()==AndroidModeFlow.Stage.RESULT);
         }
         String title=mode,footer="▲▼ move   EXE select   BACK return";
         List<String> lines=new ArrayList<>();int selected=-1;
@@ -766,8 +863,8 @@ public final class HardwareModeSession {
                     title="STAT "+(statistics.paired?"2-VAR":"1-VAR")+(statistics.frequency?"  Freq":"");
                     StringBuilder header=new StringBuilder("#");for(int c=0;c<statistics.columns();c++)header.append("    ").append(statistics.heading(c));
                     lines.add(header.toString());
-                    int start=Math.max(0,Math.min(statistics.row()-1,statistics.rows()-7));
-                    for(int r=start;r<Math.min(statistics.rows(),start+7);r++){
+                    int show=statisticsVisibleRows(),start=firstStatisticsRow(show);
+                    for(int r=start;r<Math.min(statistics.rows(),start+show);r++){
                         StringBuilder row=new StringBuilder(String.format("%2d",r+1));
                         for(int c=0;c<statistics.columns();c++){
                             String val=r==statistics.row()&&c==statistics.col()&&statTyping?statDraft+"▏":statistics.text(r,c);
@@ -788,12 +885,20 @@ public final class HardwareModeSession {
                 case STAT_CATALOG:
                     title=model.cwLayout()&&statCatalogNode!=null?"CW • "+statCatalogNode.label:"STAT • Catalog";
                     lines.addAll(Arrays.asList(choices()));selected=selection;break;
-                case STAT_STORE_VARIABLES:title="STATISTICS • CATALOG";lines.addAll(Arrays.asList(choices()));selected=selection;break;
+                case STAT_STORE_VARIABLES:title=physicalStats()?"VARIABLE":"STATISTICS • CATALOG";lines.addAll(Arrays.asList(choices()));selected=selection;break;
                 case STAT_STORE_ACTION:title=statStoreVariable+"=";lines.addAll(Arrays.asList(choices()));selected=selection;break;
                 case STAT_CALC:
-                    title="STAT • Calculation";lines.add(statCalcInput+"▏");
-                    if(!statCalcResult.isEmpty())lines.add("= "+statCalcResult);
-                    footer="CATALOG values   EXE evaluate";break;
+                    title="STAT • Calculation";
+                    lines.add(statCalcResult.isEmpty()?statCalcInput.substring(0,statCalcCaret)+"▏"+statCalcInput.substring(statCalcCaret):statCalcInput);
+                    if(!statCalcResult.isEmpty()){
+                        lines.add("= "+statCalcResult);
+                        if(physicalStats()&&!previousStatExpression.isEmpty()){
+                            lines.add(previousStatExpression);lines.add(previousStatAnswer);
+                        }
+                    }
+                    footer=physicalStats()&&statCalcInput.isEmpty()?"stat-idle:"+
+                        (statistics.paired?CW_STAT_REGRESSION_RESULTS[java.util.Arrays.asList(StatisticsTable.REGRESSIONS).indexOf(statRegression)].replace(" ",""):"1-Variable"):
+                        model.cwLayout()?"CATALOG values   EXE evaluate":"SHIFT 1: STAT   = evaluate";break;
                 case STAT_RESULTS:
                     title=statCaption;for(int i=0;i<statLabels.size();i++)lines.add(statLabels.get(i)+" = "+statValues.get(i));
                     selected=statResultsOffset;footer="▲▼ scroll  ◀▶ five rows  BACK data";break;
@@ -827,6 +932,8 @@ public final class HardwareModeSession {
              screen==Screen.STAT_REGRESSIONS||screen==Screen.STAT_CATALOG||
              screen==Screen.STAT_STORE_VARIABLES||screen==Screen.STAT_STORE_ACTION));
         boolean[] children=androidFlow!=null?androidFlow.menuChildren():new boolean[0];
+        if(physicalStats()&&screen==Screen.STAT_OPTIONS&&statistics.paired)
+            children=new boolean[]{false,true,true};
         if(screen==Screen.STAT_CATALOG&&model.cwLayout()&&statCatalogNode!=null){
             children=new boolean[statCatalogNode.children.size()];
             for(int i=0;i<children.length;i++)children[i]=statCatalogNode.child(i).isGroup();
@@ -836,10 +943,8 @@ public final class HardwareModeSession {
     }
     private GridData statisticsGridView(){
         if(screen!=Screen.STAT_GRID||statistics==null)return null;
-        // CalculatorSkin.drawStatistics uses firstVisible(index, rows, 7) at
-        // the default Android LCD/font size (not the Table four-row window).
-        int first=Math.max(0,Math.min(statistics.row()-1,statistics.rows()-7));
-        int count=Math.min(7,statistics.rows()-first);
+        int visible=statisticsVisibleRows(),first=firstStatisticsRow(visible);
+        int count=Math.min(visible,statistics.rows()-first);
         String[] headers=new String[statistics.columns()];
         for(int c=0;c<headers.length;c++)headers[c]=statistics.heading(c);
         String[][] cells=new String[count][headers.length];
@@ -849,8 +954,8 @@ public final class HardwareModeSession {
             if(model.cwLayout()&&!model.enhanced()&&!(actual==statistics.row()&&c==statistics.col()&&statTyping))
                 cells[r][c]=com.novacalc.app.math.LcdNumericPreview.compactCell(cells[r][c],6);
         }
-        String selected=statTyping?statDraft:statistics.text(statistics.row(),statistics.col());
-        return new GridData("Statistics",headers,cells,first,0,statistics.row(),statistics.col(),selected);
+        String selected=statTyping?statDraft+"│":statistics.text(statistics.row(),statistics.col());
+        return new GridData("Statistics",model.cwLayout()?"CW STAT":"ES STAT",headers,cells,first,0,statistics.row(),statistics.col(),selected);
     }
     /** LCD cell information exported by the Android-derived state machines. */
     public static final class GridData {
@@ -878,17 +983,21 @@ public final class HardwareModeSession {
         public final int selected, horizontalOffset;
         public final String footer;
         public final GridData grid;
-        public final boolean menu,statisticsResults;
+        public final boolean menu,statisticsResults,resultPage;
         public final boolean[] menuChildren;
         View(String title,String[] lines,int selected,int horizontalOffset,String footer){
             this(title,lines,selected,horizontalOffset,footer,null,false,new boolean[0],false);
         }
         View(String title,String[] lines,int selected,int horizontalOffset,String footer,
              GridData grid,boolean menu,boolean[] menuChildren,boolean statisticsResults){
+            this(title,lines,selected,horizontalOffset,footer,grid,menu,menuChildren,statisticsResults,false);
+        }
+        View(String title,String[] lines,int selected,int horizontalOffset,String footer,
+             GridData grid,boolean menu,boolean[] menuChildren,boolean statisticsResults,boolean resultPage){
             this.title=title;this.lines=lines.clone();this.selected=selected;
             this.horizontalOffset=horizontalOffset;this.footer=footer;
             this.grid=grid;this.menu=menu;this.menuChildren=menuChildren.clone();
-            this.statisticsResults=statisticsResults;
+            this.statisticsResults=statisticsResults;this.resultPage=resultPage;
         }
     }
 }

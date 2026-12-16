@@ -1,4 +1,6 @@
 package com.novacalc.desktop;
+import com.novacalc.app.math.ExpressionFailureLocation;
+import com.novacalc.app.math.ExpressionErrorNavigator;
 
 import com.novacalc.app.math.Complex;
 import com.novacalc.app.math.CalculatorProfile;
@@ -89,9 +91,21 @@ public final class DesktopModel {
         java.util.Map<String,String> definitions=activeFunctionDefinitions();
         definitions.put(f?"f":"g",expression);
         java.util.Map<String,Complex> test=new java.util.HashMap<>(vars);
-        test.put("x",Complex.real(1));
-        Complex sample=Expression.eval(expression,angle,test,definitions);
-        if(!sample.finite())throw new IllegalArgumentException("Function must yield a finite value at x=1");
+        // Register the expression, not its value at x=1. A valid function
+        // such as 1/(x-1) must not be rejected at its isolated singularity.
+        MathIODocument.parse(expression);
+        RuntimeException failure=null;
+        boolean valid=false;
+        for(double point:new double[]{1,0,-1,2,-2,.5,10}){
+            test.put("x",Complex.real(point));
+            try{
+                if(Expression.eval(expression,angle,test,definitions).finite()){valid=true;break;}
+            }catch(RuntimeException ex){failure=ex;}
+        }
+        if(!valid){
+            if(failure!=null)throw failure;
+            throw new IllegalArgumentException("Function does not produce a finite sample value");
+        }
         if(f)tableF=expression;else tableG=expression;
         rememberFunctions();
         status=(f?"f(x)":"g(x)")+" defined";
@@ -169,7 +183,9 @@ public final class DesktopModel {
             if("Table".equals(mode)){storedNumberTable=null;tableF="";tableG="";}
             else if(naturalInput!=next.naturalInput){tableF="";tableG="";}
         }
-        if(changed&&invalidateTable&&cwLayout())rememberFunctions();
+        if(changed&&invalidateTable){
+            resetPhysicalReplay();if(cwLayout())rememberFunctions();
+        }
         naturalInput=next.naturalInput;
         naturalOutput=next.exactOutput;
         linearOutput=next.linearOutput;
@@ -235,7 +251,8 @@ public final class DesktopModel {
             for(String variable:vars.keySet())vars.put(variable,Complex.ZERO);
             answer=Complex.ZERO;
         }
-        if(kind==2){history.clear();enhancedTableLimit=0;enhancedLcdFontChoice=1;enhancedTableVisibleRows=0;enhancedShiftLegendChoice=2;}
+        if(kind==0||kind==2||profile==CalculatorProfile.ES)resetPhysicalReplay();
+        if(kind==2){history.clear();studioLog.remove(profile);enhancedTableLimit=0;enhancedLcdFontChoice=1;enhancedTableVisibleRows=0;enhancedShiftLegendChoice=2;}
         clearEntry();status="Reset completed";
     }
     public Complex variable(String name){
@@ -323,8 +340,18 @@ public final class DesktopModel {
     // Same authoritative AST editing session used by Android MainActivity.
     private final MathIOEditingSession mathEditor=new MathIOEditingSession();
     private boolean pendingNaturalIns;
+    /** Non-null only for a failed physical CW scalar calculation. */
+    public record ErrorState(String label,String source,int caret,boolean parserLocated,String detail){}
+    private ErrorState errorState;
+    public ErrorState errorState(){return errorState;}
+    public boolean recoverError(){
+        if(errorState==null)return false;
+        int at=errorState.caret();errorState=null;
+        mathEditor.placeCaret(at);cursor=mathEditor.caret();showingResult=false;result="";resultPage=0;
+        status="Ready to correct expression";return true;
+    }
     private void publishMathIO(){
-        invalidateConversion();
+        errorState=null;invalidateConversion();replayIndex=-1;displayedScalar=null;displayedExact=null;
         input.setLength(0);input.append(mathEditor.source());cursor=mathEditor.caret();
         showingResult=false;resultPage=0;
     }
@@ -337,13 +364,42 @@ public final class DesktopModel {
     private CalculatorProfile profile = CalculatorProfile.ES;
     public static final class HistoryItem {
         public final String expression, formattedResult;
-        HistoryItem(String expression,String formattedResult){this.expression=expression;this.formattedResult=formattedResult;}
+        final Complex value;
+        final String exact;
+        HistoryItem(String expression,String formattedResult,Complex value,String exact){
+            this.expression=expression;this.formattedResult=formattedResult;this.value=value;this.exact=exact;
+        }
     }
     private final Deque<HistoryItem> history=new ArrayDeque<>();
+    private final java.util.ArrayList<HistoryItem> physicalReplay=new java.util.ArrayList<>();
+    private int replayIndex=-1;
+    boolean replayPrevious(){return !physicalReplay.isEmpty()&&replayIndex<physicalReplay.size()-1;}
+    boolean replayNext(){return replayIndex>0;}
+    private boolean replayMove(int step){
+        if(physicalReplay.isEmpty()||!supportsScalarEntry())return false;
+        if((step<0&&!replayPrevious())||(step>0&&!replayNext()))return true;
+        replayIndex+=step<0?1:-1;
+        HistoryItem event=physicalReplay.get(replayIndex);
+        mathEditor.loadLegacy(event.expression,event.expression.length());
+        input.setLength(0);input.append(event.expression);cursor=mathEditor.caret();
+        invalidateConversion();result=event.formattedResult;displayedScalar=event.value;displayedExact=event.exact;
+        showingResult=true;resultPage=0;
+        status="Replay "+(replayIndex+1)+" of "+physicalReplay.size();return true;
+    }
+    private void resetPhysicalReplay(){physicalReplay.clear();replayIndex=-1;}
+    private final Map<CalculatorProfile,Deque<HistoryItem>> studioLog=new java.util.EnumMap<>(CalculatorProfile.class);
+    java.util.List<HistoryItem> studioLog(){
+        Deque<HistoryItem> entries=studioLog.get(profile);
+        return entries==null?java.util.List.of():java.util.List.copyOf(entries);
+    }
     private static final int HISTORY_LIMIT=100; // Android MainActivity retains 100 results.
     private String mode = ES_MODES[0];
     private Expression.Angle angle = Expression.Angle.DEG;
     private Complex answer = Complex.ZERO;
+    // A recalled result is visible but must not replace Ans. FORMAT and S⇔D
+    // operate on this display snapshot, including its original symbolic form.
+    private Complex displayedScalar;
+    private String displayedExact;
     private String result = "0";
     private String status = "Ready · AST calculator";
     private boolean shift, alpha, hyperbolic, powered = true, showingResult = true;
@@ -384,17 +440,18 @@ public final class DesktopModel {
         if(profile==CalculatorProfile.ES||profile==CalculatorProfile.CW||profile==CalculatorProfile.ENHANCED)
             applyInputOutput(physicalInputOutput(),false);
         storedNumberTable=null;tableType=profile==CalculatorProfile.ES?NumberTable.F_ONLY:NumberTable.BOTH;
-        clearEntry();history.clear();shift=false;alpha=false;hyperbolic=false;powered=true;
+        resetPhysicalReplay();clearEntry();history.clear();shift=false;alpha=false;hyperbolic=false;powered=true;
         status=profile==CalculatorProfile.ES?"fx-991ES profile":
                 profile==CalculatorProfile.CW?"fx-991CW profile":"ArcMath Advanced (CW layout)";
     }
     public void selectMode(String name){
         if(!Arrays.asList(modes()).contains(name))throw new IllegalArgumentException("Unknown mode: "+name);
+        if(!mode.equals(name))resetPhysicalReplay();
         mode=name;clearEntry();status=supportsScalarEntry()?"AST expression entry ready":
             "Mode selected; editor opens in this window";
     }
     public void clearEntry(){
-        invalidateConversion();
+        errorState=null;invalidateConversion();replayIndex=-1;displayedScalar=null;displayedExact=null;
         input.setLength(0);cursor=0;resultPage=0;showingResult=false;result="";
         mathEditor.loadLegacy("",0);pendingNaturalIns=false;
     }
@@ -403,7 +460,7 @@ public final class DesktopModel {
         clearEntry();shift=false;alpha=false;
         // Android CW clears ordinary calculation history on HOME, but
         // NovaCalc Enhanced preserves its extended history across HOME.
-        if(cwLayout()&&!enhanced())history.clear();
+        if(cwLayout()&&!enhanced()){history.clear();resetPhysicalReplay();}
         status="HOME ready";
     }
     public void quickSwitch(String app){
@@ -423,7 +480,7 @@ public final class DesktopModel {
     /** Change only the visible result representation; never recompute or round Ans. */
     public void presentResult(String rendered){
         if(rendered==null)throw new IllegalArgumentException("Rendered result");
-        result=rendered;showingResult=true;resultPage=0;
+        errorState=null;result=rendered;showingResult=true;resultPage=0;
     }
 
     public int resultPageIndex(){return resultPage;}
@@ -432,8 +489,33 @@ public final class DesktopModel {
         mathEditor.loadLegacy(expression,expression.length());publishMathIO();
     }
     public void setAngle(Expression.Angle next){if(next==null)throw new IllegalArgumentException("Angle");angle=next;status="Angle: "+next;}
-    public void setFormat(DisplayFormat.Mode mode,int digits){display.set(mode,digits);reformatResult();status="Display: "+mode;}
-    public void reformatResult(){if(showingResult && !result.startsWith("ERROR")&&!result.endsWith("ERROR"))result=complexResultText(answer);resultPage=0;}
+    public void setFormat(DisplayFormat.Mode mode,int digits){if(profile==CalculatorProfile.ES)resetPhysicalReplay();display.set(mode,digits);reformatResult();status="Display: "+mode;}
+    Complex visibleScalar(){return displayedScalar!=null?displayedScalar:answer;}
+    boolean validResultForFormat(){return showingResult&&errorState==null&&!result.startsWith("ERROR")&&!result.endsWith("ERROR");}
+    public void reformatResult(){
+        if(errorState!=null)return;
+        if(validResultForFormat())result=complexResultText(visibleScalar());
+        resultPage=0;
+    }
+    void formatStandard(){
+        if(validResultForFormat())presentResult(displayedExact!=null?displayedExact:complexResultText(visibleScalar()));
+    }
+    void formatRectangular(){
+        if(validResultForFormat())presentResult(display.complex(visibleScalar()));
+    }
+    private void formatEsToggle(boolean mix){
+        if(!validResultForFormat()||displayedScalar==null)return;
+        if(mix){
+            if(displayedExact==null||!displayedExact.contains("/"))return;
+            String fallback=complexResultText(visibleScalar());
+            String improper=FractionMath.format(visibleScalar().re,false,fallback);
+            String mixed=FractionMath.format(visibleScalar().re,true,fallback);
+            if(improper.contains("/")&&mixed.contains("/"))presentResult(result.equals(mixed)?improper:mixed);
+        }else if(displayedExact!=null){
+            if(result.contains("/")||result.contains("√")||result.contains("π"))reformatResult();
+            else presentResult(displayedExact);
+        }
+    }
     public void setDecimalComma(boolean value){display.setDecimalComma(value);}
     public void setDigitSeparator(boolean value){display.setDigitSeparator(value);}
     /** Android accept(Complex.real(...)): an app's scalar result updates Ans.
@@ -441,8 +523,10 @@ public final class DesktopModel {
     void acceptModeScalar(double value){acceptModeComplex(Complex.real(value));}
     /** Android accept(Complex) also supports complex CALC results. */
     void acceptModeComplex(Complex value){
-        if(value==null||!value.finite())throw new ArithmeticException("Non-finite mode result");
-        answer=value;vars.put("ans",answer);
+        if(value==null)throw new ArithmeticException("Non-finite mode result");
+        value=physicalNumericValue(value);
+        errorState=null;answer=value;vars.put("ans",answer);
+        displayedScalar=value;displayedExact=null;
         result=complexResultText(answer);resultPage=0;showingResult=true;
     }
     /** Restore saved Ans without altering the active LCD workflow. */
@@ -455,11 +539,13 @@ public final class DesktopModel {
     /** Includes all digits of the formatted result across pages. */
     public LcdTextViewport.Page page(int columns,int rows){return LcdTextViewport.page(result,columns,rows,resultPage);}
     public void stepPage(int direction){
-        int pages=LcdTextViewport.page(result,18,2,0).pages;
+        int pages=profile()==Profile.CW?CwLcdPolicy.resultPage(result,0).pages:LcdTextViewport.page(result,18,2,0).pages;
         resultPage=Math.max(0,Math.min(pages-1,resultPage+direction));
     }
+    public LcdTextViewport.Page cwResultPage(){return CwLcdPolicy.resultPage(result,resultPage);}
     public void append(String token){
         if(token==null||token.isEmpty())return;
+        if(errorState!=null)return;
         if(showingResult){
             if(token.matches("[+*/^−-]"))mathEditor.loadLegacy("Ans",3);
             else mathEditor.loadLegacy("",0);
@@ -473,10 +559,22 @@ public final class DesktopModel {
         }
         status="Ready · "+angle;
     }
+    private void preparePostfixAnswer(){
+        if(showingResult){mathEditor.loadLegacy("Ans",3);publishMathIO();}
+    }
     private void naturalEdit(java.util.function.Consumer<MathIOEditingSession> change){
         if(!naturalInput)throw new IllegalStateException("MathIO operation requires natural input");
         if(showingResult)mathEditor.loadLegacy("",0);
         change.accept(mathEditor);publishMathIO();status="MathIO AST editing";
+    }
+    /** The Casio scientific LCD has a two-digit exponent range; keep
+     * Advanced's IEEE double range independent of physical profiles. */
+    Complex physicalNumericValue(Complex v){
+        if(!v.finite())throw new ArithmeticException("Non-finite result");
+        if(enhanced())return v;
+        if(Math.abs(v.re)>9.999999999e99||Math.abs(v.im)>9.999999999e99)
+            throw new ArithmeticException("Numeric overflow");
+        return new Complex(Math.abs(v.re)<1e-99?0:v.re,Math.abs(v.im)<1e-99?0:v.im);
     }
     public void evaluate(){
         if(!supportsScalarEntry()){
@@ -495,34 +593,65 @@ public final class DesktopModel {
                 Complex[] statements=MathIOEvaluator.evalStatements(source,angle,vars,activeFunctionDefinitions());
                 candidate=statements[statements.length-1];
             }
-            if(!candidate.finite())throw new ArithmeticException("Non-finite result");
-            answer=candidate;vars.put("ans",candidate);
-            result=complexResultText(candidate);
-            // Android applies exact symbolic output only in normal display,
-            // scalar COMP/Calculate, and when the chosen profile permits it.
-            if(naturalOutput&&candidate.im==0&&
-               (display.mode()==DisplayFormat.Mode.NORM1||display.mode()==DisplayFormat.Mode.NORM2)&&
-               ("COMP".equals(mode)||"Calculate".equals(mode))&&source.indexOf(':')<0){
-                String exact=naturalInput?
-                    SymbolicMath.format(mathEditor.document(),angle,candidate.re,mixedFractions):
+            candidate=physicalNumericValue(candidate);
+            String nextResult=complexResultText(candidate);
+            // Store exact form separately even when the initial presentation
+            // is decimal. Do not re-evaluate the expression or replace Ans.
+            String exact=null;
+            boolean displayExactInitially=true;
+            if(candidate.im==0&&("COMP".equals(mode)||"Calculate".equals(mode))&&source.indexOf(':')<0){
+                exact=naturalInput?SymbolicMath.format(mathEditor.document(),angle,candidate.re,mixedFractions):
                     SymbolicMath.format(source,angle,candidate.re,mixedFractions);
-                if(exact!=null)result=exact;
-                else if(FractionMath.fractionExpression(source))
-                    result=FractionMath.format(candidate.re,mixedFractions,display.format(candidate.re));
+                String decimalPattern="[+−-]?(?:[0-9]+[.][0-9]*|[.][0-9]+)";
+                if(exact==null&&(FractionMath.fractionExpression(source)||source.matches(decimalPattern))){
+                    String rational=FractionMath.format(candidate.re,mixedFractions,nextResult);
+                    if(rational.contains("/")){
+                        exact=rational;
+                        displayExactInitially=!source.matches(decimalPattern);
+                    }
+                }
+                if(exact!=null&&!(exact.contains("/")||exact.contains("√")||exact.contains("π")))exact=null;
             }
+            if(naturalOutput&&displayExactInitially&&exact!=null&&(display.mode()==DisplayFormat.Mode.NORM1||display.mode()==DisplayFormat.Mode.NORM2))
+                nextResult=exact;
+            errorState=null;answer=candidate;vars.put("ans",candidate);result=nextResult;displayedScalar=candidate;displayedExact=exact;
             resultPage=0;showingResult=true;status="Calculated by shared Android AST engine";
+            HistoryItem recorded=new HistoryItem(input.toString(),result,candidate,exact);
+            replayIndex=-1;
+            if(!enhanced()){
+                physicalReplay.add(0,recorded);
+                if(profile==CalculatorProfile.ES){
+                    int bytes=0;
+                    for(int i=0;i<physicalReplay.size();i++){
+                        HistoryItem old=physicalReplay.get(i);
+                        bytes+=old.expression.getBytes(java.nio.charset.StandardCharsets.UTF_8).length+
+                            old.formattedResult.getBytes(java.nio.charset.StandardCharsets.UTF_8).length;
+                        if(i>0&&bytes>200){physicalReplay.subList(i,physicalReplay.size()).clear();break;}
+                    }
+                }else if(physicalReplay.size()>HISTORY_LIMIT)physicalReplay.remove(physicalReplay.size()-1);
+            }
+            Deque<HistoryItem> log=studioLog.computeIfAbsent(profile,ignored->new ArrayDeque<>());
+            log.addFirst(recorded);
+            while(log.size()>HISTORY_LIMIT)log.removeLast();
             if(enhanced()){
-                history.addFirst(new HistoryItem(input.toString(),result));
+                history.addFirst(recorded);
                 while(history.size()>HISTORY_LIMIT)history.removeLast();
             }
         }catch(IllegalArgumentException|ArithmeticException ex){
+            displayedScalar=null;displayedExact=null;
             result=MathIOErrorMap.classify(ex,cwLayout(),mode);resultPage=0;showingResult=true;status="Input error: "+ex.getMessage();
+            if(profile()==Profile.CW){
+                String source=input.toString();
+                int located=source.indexOf(':')>=0?-1:ExpressionFailureLocation.offset(ex);
+                int at=located>=0?located:ExpressionErrorNavigator.caret(source,ex.getMessage(),cursor);
+                errorState=new ErrorState(result,source,Math.max(0,Math.min(source.length(),at)),located>=0,ex.getMessage());
+            }
         }
     }
     public void press(String key){
         if(key==null)return;
-        if(!powered){if("ON".equals(key)){powered=true;status="Powered on";}return;}
-        if("ON".equals(key)){status="Powered on";return;}
+        if("ON".equals(key)){resetPhysicalReplay();clearEntry();powered=true;shift=false;alpha=false;status="Powered on";return;}
+        if(!powered)return;
         if("SHIFT".equals(key)){shift=!shift;alpha=false;status=shift?"SHIFT active":"SHIFT cancelled";return;}
         if("ALPHA".equals(key)){alpha=!alpha;shift=false;status=alpha?"ALPHA active":"ALPHA cancelled";return;}
         if("HOME".equals(key)||"MODE".equals(key)){
@@ -531,6 +660,10 @@ public final class DesktopModel {
         if(shift&&("AC".equals(key)||"OFF".equals(key))){powered=false;shift=false;alpha=false;status="Powered off";return;}
         if("OFF".equals(key)){powered=false;shift=false;alpha=false;status="Powered off";return;}
         if("AC".equals(key)){clearEntry();shift=false;alpha=false;hyperbolic=false;status="Cleared";return;}
+        if(errorState!=null){
+            if(java.util.Set.of("LEFT","RIGHT","BACK","OK","EXE","=").contains(key))recoverError();
+            return;
+        }
         if("hyp".equals(key)){hyperbolic=!hyperbolic;status=hyperbolic?"HYP active":"HYP off";return;}
         if(hyperbolic&&(key.equals("sin")||key.equals("cos")||key.equals("tan"))){
             String token=(shift?"a":"")+key+"h(";
@@ -549,22 +682,38 @@ public final class DesktopModel {
             showingResult=false;shift=false;alpha=false;return;
         }
         if("LEFT".equals(key)||"RIGHT".equals(key)||"UP".equals(key)||"DOWN".equals(key)){
+            boolean up="UP".equals(key),down="DOWN".equals(key),left="LEFT".equals(key);
+            if((up||down)&&(showingResult||input.length()==0)&&replayMove(up?-1:1))return;
             if(showingResult){
                 if(result.endsWith("ERROR")&&(key.equals("LEFT")||key.equals("RIGHT"))){
                     showingResult=false;result="";mathEditor.placeCaret(key.equals("LEFT")?0:input.length());cursor=mathEditor.caret();return;
                 }
-                stepPage("LEFT".equals(key)||"UP".equals(key)?-1:1);return;}
+                int pages=profile==CalculatorProfile.CW?cwResultPage().pages:page(18,2).pages;
+                if(!up&&!down&&pages<=1&&input.length()>0&&!enhanced()){
+                    mathEditor.placeCaret(left?0:input.length());cursor=mathEditor.caret();
+                    showingResult=false;replayIndex=-1;status="Editing previous calculation";return;
+                }
+                stepPage(left||up?-1:1);return;}
             if(naturalInput)mathEditor.navigate(key);
             else mathEditor.placeCaret(cursor+("LEFT".equals(key)?-1:"RIGHT".equals(key)?1:0));
             cursor=mathEditor.caret();return;
         }
         if("=".equals(key)||"EXE".equals(key)){shift=false;alpha=false;evaluate();return;}
+        if(profile==CalculatorProfile.ES&&"S⇔D".equals(key)&&!alpha){
+            formatEsToggle(shift);shift=false;return;
+        }
         if(shift&&"Ans".equals(key)&&profile==CalculatorProfile.ES){
             angle=angle==Expression.Angle.DEG?Expression.Angle.RAD:angle==Expression.Angle.RAD?Expression.Angle.GRAD:Expression.Angle.DEG;
             shift=false;status="Angle: "+angle;return;
         }
         if("Ans".equals(key)){append("Ans");shift=false;alpha=false;return;}
         if(shift){
+            if(!cwLayout()&&"x⁻¹".equals(key)){
+                shift=false;preparePostfixAnswer();append("!");return;
+            }
+            if(!cwLayout()&&naturalInput&&"∫".equals(key)){
+                shift=false;naturalEdit(MathIOEditingSession::derivative);return;
+            }
             if(naturalInput&&"log".equals(key)){
                 shift=false;naturalEdit(MathIOEditingSession::tenPower);return;
             }
@@ -612,6 +761,9 @@ public final class DesktopModel {
             case "√":
                 if(naturalInput)naturalEdit(editor->editor.insertTemplate("sqrt()",5));
                 else append("sqrt(");break;
+            case "x⁻¹":
+                preparePostfixAnswer();
+                append("^(-1)");break;
             case "x²":
                 if(naturalInput)naturalEdit(editor->editor.fixedPower(2));
                 else append("^2");break;
@@ -628,7 +780,6 @@ public final class DesktopModel {
                 if(profile==CalculatorProfile.ES&&"CMPLX".equals(mode))append("i");
                 else status="Key pending desktop mapping: "+key;
                 break;
-            case "S⇔D":status="Use Display menu to change output format";break;
             case "SETTINGS":status="Use the Angle / Display menus";break;
             default:
                 if(key.matches("[0-9.]|[+()^,]|[a-zA-Z]")||"i".equals(key))append(key);
