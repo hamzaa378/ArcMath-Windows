@@ -6,8 +6,11 @@ final class SegmentLcd extends JLabel {
     private static final int[] MASK={63,6,91,79,102,109,125,7,127,111};
     private static final int[][] POLY={{5,0,25,0,29,4,25,8,5,8,1,4},{26,6,30,10,30,28,26,32,22,28,22,10},{26,34,30,38,30,56,26,60,22,56,22,38},{5,58,25,58,29,62,25,66,5,66,1,62},{4,34,8,38,8,56,4,60,0,56,0,38},{4,6,8,10,8,28,4,32,0,28,0,10},{5,29,25,29,29,33,25,37,5,37,1,33}};
     SegmentLcd(){super("",SwingConstants.RIGHT);}
+    private boolean blinkHidden;
+    void setBlinkHidden(boolean value){if(blinkHidden!=value){blinkHidden=value;repaint();}}
     private static int advance(char c){return c=='.'||c==','||c=='\''?10:c==' '?12:36;}
     @Override protected void paintComponent(Graphics raw){
+        if(blinkHidden)return;
         String value=getText();if(value==null||value.isEmpty()||!value.matches("[0-9.,\' E−-]+")){super.paintComponent(raw);return;}
         int width=0;for(char c:value.toCharArray())width+=advance(c);
         Insets in=getInsets();double scale=Math.min((getWidth()-in.left-in.right-4.0)/Math.max(1,width),(getHeight()-in.top-in.bottom-4.0)/70.0);

@@ -7,6 +7,6 @@ mkdir -p "$CLASSES" "$DIST"
 find "$CLASSES" -type f -name '*.class' -delete
 mapfile -d '' sources < <(find "$ROOT/desktop/core/src/main/java" "$ROOT/desktop/src/main/java" -name '*.java' -print0 | sort -z)
 javac --release 17 -encoding UTF-8 -d "$CLASSES" "${sources[@]}"
-jar --create --file "$DIST/ArcMathStudio-Desktop-v4.26.20.jar" --main-class com.novacalc.desktop.SwingLauncher -C "$CLASSES" .
-java -jar "$DIST/ArcMathStudio-Desktop-v4.26.20.jar" --self-test
-printf 'Built: %s\n' "$DIST/ArcMathStudio-Desktop-v4.26.20.jar"
+jar --create --file "$DIST/ArcMathStudio-Desktop-v4.26.22.jar" --main-class com.novacalc.desktop.SwingLauncher -C "$CLASSES" .
+java -jar "$DIST/ArcMathStudio-Desktop-v4.26.22.jar" --self-test
+printf 'Built: %s\n' "$DIST/ArcMathStudio-Desktop-v4.26.22.jar"

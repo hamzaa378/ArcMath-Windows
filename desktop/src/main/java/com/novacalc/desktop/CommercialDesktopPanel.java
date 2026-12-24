@@ -29,7 +29,7 @@ public final class CommercialDesktopPanel extends JPanel {
     private final CommercialCalculator.Model model;
     private final CommercialDesktopSession sessions;
     private final JLabel indicator=new JLabel("",SwingConstants.RIGHT);
-    private final JLabel lcd=new SegmentLcd();
+    private final SegmentLcd lcd=new SegmentLcd();
     private final JLabel info=new JLabel("",SwingConstants.CENTER);
     private final Consumer<String> handler;
     private final JTextArea tape=new JTextArea(5,28);
@@ -43,13 +43,24 @@ public final class CommercialDesktopPanel extends JPanel {
     }}
     private final Timer autoReview=new Timer(500,e->autoTick());
     private final Timer heldReview=new Timer(120,e->heldTick());
+    private boolean correctionBlinkOn=true;
+    private final Timer correctionBlink=new Timer(500,e->blinkCorrection());
     private int autoIndex,heldDirection;
     private final java.util.List<Timer> pressTimers=new java.util.ArrayList<>();
     private boolean tapeVisible;
     private Runnable displayChanged=()->{};
     void onDisplayChanged(Runnable callback){displayChanged=callback;}
     private JPanel housing;
-    public void shutdown(){autoReview.stop();heldReview.stop();for(Timer timer:pressTimers)timer.stop();}
+    public void shutdown(){autoReview.stop();heldReview.stop();correctionBlink.stop();correctionBlinkOn=true;lcd.setBlinkHidden(false);for(Timer timer:pressTimers)timer.stop();}
+    private void blinkCorrection(){
+        var calc=calculator();
+        if(!isShowing()||sleeping||!calc.correcting()||calc.correctionFocus()==CommercialCalculator.CorrectionFocus.NONE){
+            correctionBlink.stop();lcd.setBlinkHidden(false);indicator.setText(sleeping?"":calc.indicator());return;
+        }
+        correctionBlinkOn=!correctionBlinkOn;
+        lcd.setBlinkHidden(!correctionBlinkOn&&calc.correctionFocus()==CommercialCalculator.CorrectionFocus.VALUE);
+        indicator.setText(calc.indicator(correctionBlinkOn||calc.correctionFocus()!=CommercialCalculator.CorrectionFocus.COMMAND));
+    }
     @Override public void addNotify(){super.addNotify();restartIdle();}
     @Override public void removeNotify(){idlePower.stop();shutdown();super.removeNotify();}
     public boolean autoReviewRunning(){return autoReview.isRunning();}
@@ -64,7 +75,7 @@ public final class CommercialDesktopPanel extends JPanel {
         sessions.persist(model);refresh();
         if(previous>=0&&previous==calculator().reviewIndex())heldReview.stop();
     }
-    public void startHeldReview(int direction){shutdown();if(!calculator().canReview())return;
+    public void startHeldReview(int direction){shutdown();if(!calculator().canReview()||calculator().correcting())return;
         heldDirection=direction;heldTick();heldReview.setInitialDelay(180);heldReview.start();}
     public void stopHeldReview(){heldReview.stop();}
     public void setTapeVisible(boolean visible){tapeVisible=visible;refresh();}
@@ -452,7 +463,7 @@ public final class CommercialDesktopPanel extends JPanel {
         boolean reviewing=autoReview.isRunning();shutdown();
         // During playback a key stops replay; it must not also change the calculation.
         if(reviewing){refresh();return;}
-        if("AUTO REVIEW".equals(translated)){if(calculator().canReview()){autoIndex=0;autoReview.setInitialDelay(100);autoReview.start();}return;}
+        if("AUTO REVIEW".equals(translated)){if(calculator().canReview()&&!calculator().correcting()){autoIndex=0;autoReview.setInitialDelay(100);autoReview.start();}return;}
         sessions.press(model,translated);refresh();
     }
     private boolean isPhysicalKey(String key){
@@ -474,6 +485,9 @@ public final class CommercialDesktopPanel extends JPanel {
             return;
         }
         indicator.setText(calc.indicator());
+        if(isShowing()&&!sleeping&&calc.correcting()&&calc.correctionFocus()!=CommercialCalculator.CorrectionFocus.NONE){
+            if(!correctionBlink.isRunning()){correctionBlinkOn=true;correctionBlink.start();}
+        }else {correctionBlink.stop();lcd.setBlinkHidden(false);}
         String shown=sleeping?"":calc.display();
         if(sleeping)indicator.setText("");
         lcd.setText(shown);
@@ -484,10 +498,10 @@ public final class CommercialDesktopPanel extends JPanel {
         lcd.setToolTipText(shown);lcd.getAccessibleContext().setAccessibleName("Calculator display: "+shown);
         CommercialCalculator.Step active=calc.activeStep();
         info.setText(calc.isDisplaySetup()?"Select "+(calc.displaySetupSlot()==0?"first":"second")+" format with ▲ / ▼; DISP saves; C cancels":
-            active!=null?"Review: "+active:calc.error()?calc.errorMessage():calc.awaitingGoTo()?"Enter step number, then GO TO; C cancels":
+            active!=null?"Review: "+active+(calc.correcting()?" • "+(calc.correctionFocus()==CommercialCalculator.CorrectionFocus.COMMAND?"operator":calc.correctionFocus()==CommercialCalculator.CorrectionFocus.VALUE?"value":"edit"):""):calc.error()?calc.errorMessage():calc.awaitingGoTo()?"Enter step number, then GO TO; C cancels":
             "Format: "+calc.grouping()+" • Memory: "+calc.memory().stripTrailingZeros().toPlainString()+" • GT: "+calc.grandTotal().stripTrailingZeros().toPlainString());
         info.setToolTipText(info.getText());
-        StringBuilder text=new StringBuilder();if(tapeVisible){text.append("REVIEW TAPE (first 150 steps)\n");int i=0;
+        StringBuilder text=new StringBuilder();if(tapeVisible){text.append(calc.model()==CommercialCalculator.Model.MJ_12D&&calc.totalRecordedSteps()>150?"REVIEW UNAVAILABLE (over 150 steps)\n":"REVIEW TAPE (first 150 steps)\n");int i=0;
             for(CommercialCalculator.Step step:calc.reviewableSteps())text.append(String.format(java.util.Locale.US,"%03d  %s%n",++i,step));}
         if(!tape.getText().contentEquals(text))tape.setText(text.toString());
         fitLcd();

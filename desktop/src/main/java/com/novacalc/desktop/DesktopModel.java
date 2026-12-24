@@ -1,4 +1,6 @@
 package com.novacalc.desktop;
+import com.novacalc.app.math.EsScientificToken;
+import com.novacalc.app.math.EsMetricConversions;
 import com.novacalc.app.math.ExpressionFailureLocation;
 import com.novacalc.app.math.ExpressionErrorNavigator;
 
@@ -188,6 +190,7 @@ public final class DesktopModel {
             if("Table".equals(mode)){storedNumberTable=null;tableF="";tableG="";}
             else if(naturalInput!=next.naturalInput){tableF="";tableG="";}
         }
+        if(changed&&invalidateTable&&profile==CalculatorProfile.ES&&"TABLE".equals(mode)&&naturalInput!=next.naturalInput){storedNumberTable=null;tableF="";}
         if(changed&&invalidateTable){
             resetPhysicalReplay();if(cwLayout())rememberFunctions();
         }
@@ -224,8 +227,16 @@ public final class DesktopModel {
     public boolean statFrequencyDefault(){return statFrequencyDefault;}
     public void setStatFrequencyDefault(boolean enabled){statFrequencyDefault=enabled;}
     /** Android MainActivity.complexResultText, applied only to Complex/CMPLX. */
+    private Boolean esComplexOverride;
+    private String esComplexSource="";
+    private boolean activeEsComplexOverride(){return profile==CalculatorProfile.ES&&"CMPLX".equals(mode)&&esComplexOverride!=null&&input().equals(esComplexSource);}
+    public void esComplexFormat(boolean polar){
+        if(input().isBlank())setInput("ans");
+        esComplexSource=input();esComplexOverride=polar;
+    }
     private String complexResultText(Complex z){
-        if(!(complexPolar && ("CMPLX".equals(mode)||"Complex".equals(mode))))return rectangularResult(z,false);
+        boolean polar=activeEsComplexOverride()?esComplexOverride:complexPolar;
+        if(!(polar && ("CMPLX".equals(mode)||"Complex".equals(mode))))return rectangularResult(z,false);
         double theta=angle==Expression.Angle.DEG?Math.toDegrees(z.arg()):
                      angle==Expression.Angle.GRAD?z.arg()*200/Math.PI:z.arg();
         return display.format(z.abs())+complexSeparator("∠")+display.format(theta);
@@ -294,10 +305,13 @@ public final class DesktopModel {
     }
     public void adjustMemory(int direction){
         if(direction!=1&&direction!=-1)throw new IllegalArgumentException("Memory sign");
+        if(!showingResult&&!input().isBlank())evaluate();
+        if(!input().isBlank()&&!validResultForFormat())return;
         Complex current=variable("m");
-        Complex updated=current.add(answer.scale(direction));
-        storeVariable("M",updated);
-        status="M = "+display.complex(updated);
+        try{
+            Complex updated=physicalNumericValue(current.add(answer.scale(direction)));
+            storeVariable("M",updated);status="M = "+display.complex(updated);
+        }catch(ArithmeticException ex){presentResult("Math ERROR");status="Memory overflow";}
     }
     public void storeVariable(String name,Complex value){
         if(name==null||!name.matches("[a-zA-Z]"))throw new IllegalArgumentException("Variable");
@@ -325,7 +339,8 @@ public final class DesktopModel {
     // is lost to the human-readable label, and edits invalidate the label.
     private String conversionExpression="",conversionLabel="";
     public String lcdInput(){
-        return !conversionLabel.isEmpty()&&input.toString().equals(conversionExpression)?conversionLabel:input();
+        if(activeEsComplexOverride())return input()+(esComplexOverride?"→r∠θ":"→a+bi");
+        return !conversionLabel.isEmpty()&&input.toString().equals(conversionExpression)?conversionLabel:EsScientificToken.display(input());
     }
     private void invalidateConversion(){conversionExpression="";conversionLabel="";}
     /** Android MainActivity.catalogInsert: the same MathIO template must be created
@@ -364,6 +379,10 @@ public final class DesktopModel {
         String label=com.novacalc.app.math.CwCatalogData.presentation(category,entry,prior);
         setInput(expr);conversionExpression=expr;conversionLabel=label;
     }
+    public void insertEsMetricCode(int code){
+        if(showingResult||input().isBlank())setInput("Ans");
+        append(EsScientificToken.conversion(code));
+    }
     public void insertEsConversion(int index){
         String prior=input();
         String expr=com.novacalc.app.math.UnitConversions.applyExpression(index,prior);
@@ -373,7 +392,7 @@ public final class DesktopModel {
     // Same authoritative AST editing session used by Android MainActivity.
     private final MathIOEditingSession mathEditor=new MathIOEditingSession();
     private boolean pendingNaturalIns;
-    /** Non-null only for a failed physical CW scalar calculation. */
+    /** Failed physical scientific calculation, including recoverable expression location. */
     public record ErrorState(String label,String source,int caret,boolean parserLocated,String detail){}
     private ErrorState errorState;
     public ErrorState errorState(){return errorState;}
@@ -503,6 +522,7 @@ public final class DesktopModel {
     }
     public void clearEntry(){
         endEngineeringConversion();
+        esComplexOverride=null;esComplexSource="";
         errorState=null;invalidateConversion();replayIndex=-1;displayedScalar=null;displayedExact=null;
         input.setLength(0);cursor=0;resultPage=0;showingResult=false;result="";
         mathEditor.loadLegacy("",0);pendingNaturalIns=false;
@@ -611,6 +631,14 @@ public final class DesktopModel {
     public void endEngineeringConversion(){engExponent=null;}
     public boolean engineeringKey(String key){
         if(engExponent==null||"SHIFT".equals(key))return false;
+        if(profile==CalculatorProfile.ES){
+            if("ENG".equals(key)){
+                int next=engExponent+(shift?3:-3);shift=false;
+                if(next>=-99&&next<=99&&Math.abs(next-(engValue==0?0:(int)(Math.floor(Math.log10(Math.abs(engValue))/3)*3)))<=12){engExponent=next;showEngineering();}
+                return true;
+            }
+            endEngineeringConversion();return false;
+        }
         if("LEFT".equals(key)||"RIGHT".equals(key)){
             int next=engExponent+("LEFT".equals(key)?3:-3);
             // Keep the mantissa usable on the physical LCD.
@@ -672,19 +700,23 @@ public final class DesktopModel {
             // and SymbolicMath exact output policy, rather than a second parser.
             String source=input.toString();
             Complex candidate;
-            if(naturalInput&&source.indexOf(':')<0)
-                candidate=MathIOEvaluator.eval(mathEditor.document(),angle,vars,activeFunctionDefinitions());
+            boolean realOnly=!enhanced()&&("COMP".equals(mode)||"Calculate".equals(mode));
+            PhysicalCoordinateExpression.Pair coordinate=!enhanced()&&("COMP".equals(mode)||"Calculate".equals(mode))?
+                PhysicalCoordinateExpression.evaluate(source,this,vars):null;
+            if(coordinate!=null)candidate=Complex.real(coordinate.first());
+            else if(naturalInput&&source.indexOf(':')<0)
+                candidate=MathIOEvaluator.calculate(mathEditor.document(),angle,vars,activeFunctionDefinitions(),realOnly).value;
             else{
-                Complex[] statements=MathIOEvaluator.evalStatements(source,angle,vars,activeFunctionDefinitions());
+                Complex[] statements=MathIOEvaluator.evalStatements(source,angle,vars,activeFunctionDefinitions(),realOnly);
                 candidate=statements[statements.length-1];
             }
             candidate=physicalNumericValue(candidate);
-            String nextResult=source.contains("∠")&&!complexPolar?rectangularResult(candidate,true):complexResultText(candidate);
+            String nextResult=coordinate!=null?coordinate.display(this):source.contains("∠")&&!complexPolar&&!activeEsComplexOverride()?rectangularResult(candidate,true):complexResultText(candidate);
             // Store exact form separately even when the initial presentation
             // is decimal. Do not re-evaluate the expression or replace Ans.
             String exact=null;
             boolean displayExactInitially=true;
-            if(candidate.im==0&&("COMP".equals(mode)||"Calculate".equals(mode))&&source.indexOf(':')<0){
+            if(coordinate==null&&candidate.im==0&&("COMP".equals(mode)||"Calculate".equals(mode))&&source.indexOf(':')<0){
                 exact=naturalInput?SymbolicMath.format(mathEditor.document(),angle,candidate.re,mixedFractions):
                     SymbolicMath.format(source,angle,candidate.re,mixedFractions);
                 String decimalPattern="[+−-]?(?:[0-9]+[.][0-9]*|[.][0-9]+)";
@@ -699,6 +731,7 @@ public final class DesktopModel {
             }
             if(naturalOutput&&displayExactInitially&&exact!=null&&(display.mode()==DisplayFormat.Mode.NORM1||display.mode()==DisplayFormat.Mode.NORM2))
                 nextResult=exact;
+            if(coordinate!=null)coordinate.store(this);
             errorState=null;answer=candidate;vars.put("ans",candidate);result=nextResult;displayedScalar=candidate;displayedExact=exact;
             resultPage=0;showingResult=true;status="Calculated by shared Android AST engine";
             HistoryItem recorded=new HistoryItem(input.toString(),result,candidate,exact);
@@ -725,10 +758,13 @@ public final class DesktopModel {
         }catch(IllegalArgumentException|ArithmeticException ex){
             displayedScalar=null;displayedExact=null;
             result=MathIOErrorMap.classify(ex,cwLayout(),mode);resultPage=0;showingResult=true;status="Input error: "+ex.getMessage();
-            if(profile()==Profile.CW){
+            if(profile()==Profile.CW||profile()==Profile.ES){
                 String source=input.toString();
                 int located=source.indexOf(':')>=0?-1:ExpressionFailureLocation.offset(ex);
                 int at=located>=0?located:ExpressionErrorNavigator.caret(source,ex.getMessage(),cursor);
+                // ES PLUS manual's 14÷0×2 screen puts the caret just after
+                // the zero, so a further LEFT inserts the missing leading 1.
+                if(profile()==Profile.ES&&"Math ERROR".equals(result)&&at<source.length()&&at>=0&&source.charAt(at)=='0')at++;
                 errorState=new ErrorState(result,source,Math.max(0,Math.min(source.length(),at)),located>=0,ex.getMessage());
             }
         }
@@ -746,7 +782,7 @@ public final class DesktopModel {
         if("OFF".equals(key)){powered=false;shift=false;alpha=false;status="Powered off";return;}
         if("AC".equals(key)){clearEntry();shift=false;alpha=false;hyperbolic=false;status="Cleared";return;}
         if(errorState!=null){
-            if(java.util.Set.of("LEFT","RIGHT","BACK","OK","EXE","=").contains(key))recoverError();
+            if((profile==CalculatorProfile.ES?java.util.Set.of("LEFT","RIGHT"):java.util.Set.of("LEFT","RIGHT","BACK","OK","EXE","=")).contains(key))recoverError();
             return;
         }
         if("hyp".equals(key)){hyperbolic=!hyperbolic;status=hyperbolic?"HYP active":"HYP off";return;}
@@ -792,6 +828,16 @@ public final class DesktopModel {
             shift=false;status="Angle: "+angle;return;
         }
         if("Ans".equals(key)){append("Ans");shift=false;alpha=false;return;}
+        if(profile==CalculatorProfile.ES&&"COMP".equals(mode)&&"ENG".equals(key)&&!alpha){
+            if(engExponent!=null){engineeringKey(key);return;}
+            boolean reverse=shift;shift=false;
+            if(!showingResult&&!input().isBlank())evaluate();
+            if(validResultForFormat()){
+                startEngineeringConversion(visibleScalar().re);
+                if(reverse){shift=true;engineeringKey("ENG");}
+            }
+            return;
+        }
         if(shift){
             if(!cwLayout()&&"x⁻¹".equals(key)){
                 shift=false;preparePostfixAnswer();append("!");return;

@@ -37,15 +37,16 @@ public final class BaseNPhysical {
     public static int signExtend(long n,BaseNMath.Base base,boolean cw){
         return bits(base,cw)==16?(short)(int)n:(int)n;
     }
-    public static int evaluate(String expr,BaseNMath.Base base,boolean cw){
+    public static int evaluate(String expr,BaseNMath.Base base,boolean cw){return evaluate(expr,base,cw,null);}
+    public static int evaluate(String expr,BaseNMath.Base base,boolean cw,Integer rememberedAnswer){
         if(expr==null||expr.length()>500)throw new IllegalArgumentException("Invalid Base-N expression");
-        Parser p=new Parser(expr,base,cw);int value=p.or();p.ws();
+        Parser p=new Parser(expr,base,cw,rememberedAnswer);int value=p.or();p.ws();
         if(p.at!=p.s.length())throw new IllegalArgumentException("Syntax ERROR at "+(p.at+1));
         return value;
     }
     private static final class Parser {
-        final String s;final BaseNMath.Base base;final boolean cw;int at=0;
-        Parser(String input,BaseNMath.Base b,boolean cw){s=input.toUpperCase(java.util.Locale.ROOT);base=b;this.cw=cw;}
+        final String s;final BaseNMath.Base base;final boolean cw;final Integer rememberedAnswer;int at=0;
+        Parser(String input,BaseNMath.Base b,boolean cw,Integer rememberedAnswer){s=input.toUpperCase(java.util.Locale.ROOT);base=b;this.cw=cw;this.rememberedAnswer=rememberedAnswer;}
         void ws(){while(at<s.length()&&Character.isWhitespace(s.charAt(at)))at++;}
         boolean take(String word){ws();if(!s.startsWith(word,at))return false;
             int end=at+word.length();
@@ -81,8 +82,14 @@ public final class BaseNPhysical {
                 return checked(-(long)unary(),base,cw);
             }
             if(take("+"))return unary();return atom();}
-        int atom(){if(take("(")){int v=or();if(!take(")"))throw new IllegalArgumentException("Missing )");return v;}
+        int atom(){if(take("ANS")){if(rememberedAnswer==null)throw new ArithmeticException("Math ERROR: Ans is not an integer");return checked(rememberedAnswer,base,cw);}
+            if(take("(")){int v=or();if(!take(")"))throw new IllegalArgumentException("Missing )");return v;}
             ws();BaseNMath.Base b=base;
+            if(!cw&&at+1<s.length()&&s.charAt(at+1)==':'){
+                b=switch(s.charAt(at)){case 'D'->BaseNMath.Base.DEC;case 'H'->BaseNMath.Base.HEX;case 'B'->BaseNMath.Base.BIN;case 'O'->BaseNMath.Base.OCT;default->throw new IllegalArgumentException("Invalid base prefix");};
+                at+=2;int first=at;while(at<s.length()&&Character.digit(s.charAt(at),b.radix)>=0)at++;
+                return word(s.substring(first,at),b,cw);
+            }
             if(at+1<s.length()&&s.charAt(at+1)=='('){
                 switch(s.charAt(at)){case 'D':b=BaseNMath.Base.DEC;break;
                     case 'H':b=BaseNMath.Base.HEX;break;case 'B':b=BaseNMath.Base.BIN;break;

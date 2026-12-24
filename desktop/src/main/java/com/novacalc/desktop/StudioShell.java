@@ -28,12 +28,15 @@ final class StudioShell extends JPanel {
     private final JLabel count=StudioTheme.label("",11,StudioTheme.MUTED,false,false);
     private final JToggleButton[] tabs=new JToggleButton[PROFILES.length];
     private final JScrollPane scroll;
+    private final JPanel content;
+    private TouchViewport touchViewport;
     private List<Entry> displayed=List.of();
     private int selected=-1;
     private boolean immersive,expanded,historyEnabled=true;
     StudioShell(JPanel content,java.util.function.Consumer<CalculatorProfile> choose,
                 BiConsumer<JButton,java.awt.event.ActionEvent> settings){
         super(new BorderLayout());
+        this.content=content;
         setName("arcmath.studioShell");setBackground(StudioTheme.CANVAS);
         strip.setBackground(StudioTheme.PANEL);strip.setBorder(BorderFactory.createCompoundBorder(
             BorderFactory.createMatteBorder(0,0,1,0,StudioTheme.LINE),BorderFactory.createEmptyBorder(8,14,8,14)));
@@ -104,7 +107,7 @@ final class StudioShell extends JPanel {
     }
     void setImmersive(boolean value){immersive=value;adapt();revalidate();}
     void toggleHistory(){historyEnabled=!historyEnabled;adapt();}
-    boolean canDockHistory(){return getWidth()==0||getWidth()>=(expanded?1260:930);}
+    boolean canDockHistory(){return !isLargeKeys()&&(getWidth()==0||getWidth()>=(expanded?1260:930));}
     void showHistory(Component parent){
         if(canDockHistory()){toggleHistory();return;}
         JTextArea text=new JTextArea(15,30);text.setEditable(false);text.setLineWrap(true);text.setWrapStyleWord(true);
@@ -113,11 +116,33 @@ final class StudioShell extends JPanel {
         text.setText(lines.length()==0?"No entries in this profile yet.":lines.toString());text.setCaretPosition(0);
         JOptionPane.showMessageDialog(parent,new JScrollPane(text),"Calculation history",JOptionPane.PLAIN_MESSAGE);
     }
-    void setExpanded(boolean value){if(expanded!=value){expanded=value;adapt();}}
+    void setExpanded(boolean value){if(expanded!=value){expanded=value;adapt();}updateTouchMinimum();}
+    boolean isLargeKeys(){return touchViewport!=null;}
+    TouchViewport touchViewport(){return touchViewport;}
+    void setLargeKeys(boolean enabled,java.util.function.Supplier<Component> face,java.util.function.Supplier<Component> panel,Runnable fit){
+        if(enabled==isLargeKeys())return;
+        if(enabled){
+            stage.remove(content);
+            touchViewport=new TouchViewport(content,face,panel,fit);
+            stage.add(touchViewport,BorderLayout.CENTER);updateTouchMinimum();
+        }else{
+            stage.remove(touchViewport);touchViewport.release();touchViewport=null;
+            stage.add(content,BorderLayout.CENTER);
+        }
+        adapt();revalidate();repaint();
+    }
+    private void updateTouchMinimum(){
+        if(touchViewport==null)return;
+        CalculatorProfile profile=selected>=0?PROFILES[selected]:CalculatorProfile.CW;
+        Dimension min=expanded?new Dimension(1080,900):
+            profile==CalculatorProfile.DJ_120D?new Dimension(520,730):
+            profile==CalculatorProfile.MJ_12D?new Dimension(465,650):new Dimension(440,900);
+        touchViewport.minimumCanvas(min,expanded);
+    }
     private void adapt(){
         int w=getWidth()>0?getWidth():1150;
-        strip.setVisible(!immersive);intro.setVisible(!immersive&&!expanded&&w>=1150);
-        history.setVisible(!immersive&&historyEnabled&&canDockHistory());
+        strip.setVisible(!immersive);intro.setVisible(!immersive&&!expanded&&!isLargeKeys()&&w>=1150);
+        history.setVisible(!immersive&&!isLargeKeys()&&historyEnabled&&canDockHistory());
         int vertical=immersive?0:10,horizontal=immersive?0:14;
         Insets existing=stage.getInsets();
         if(existing.top!=vertical||existing.left!=horizontal)
@@ -128,7 +153,7 @@ final class StudioShell extends JPanel {
         if(index<0)return;
         boolean changed=index!=selected;
         if(changed){
-            selected=index;tabs[index].setSelected(true);
+            selected=index;tabs[index].setSelected(true);updateTouchMinimum();
             for(int i=0;i<tabs.length;i++){
                 boolean active=i==index;
                 tabs[i].setForeground(active?StudioTheme.TEXT:StudioTheme.MUTED);

@@ -52,7 +52,7 @@ public final class HF8PhysicalWorkflowTest {
         keys(f,"AC");cat(f,0);cmd(f,1);cat(f,1);keys(f,"EXE");vector(m,new double[]{0,0,-2},"manual cross");
         keys(f,"AC");cmd(f,2);cat(f,0);m.press("SHIFT");keys(f,")");cat(f,1);keys(f,")","EXE");near(m.answer().re,10.304846468766,"manual angle degrees");
         keys(f,"AC");cmd(f,3);cat(f,1);keys(f,")","EXE");vector(m,new double[]{0.6,0.8},"manual unit vector");
-        keys(f,"AC","CATALOG","DOWN","EXE","EXE");cat(f,2);keys(f,")","EXE");near(m.answer().re,3,"absolute vector magnitude");
+        keys(f,"AC","CATALOG","DOWN","DOWN","DOWN","EXE","EXE");cat(f,2);keys(f,")","EXE");near(m.answer().re,3,"absolute vector magnitude");
         keys(f,"AC");cat(f,0);keys(f,"+");cat(f,2);keys(f,"EXE");ok(!f.notice().isEmpty(),"mixed dimensions rejected");vector(m,new double[]{0.6,0.8},"invalid calculation preserves vector answer");
         java.util.function.ToDoubleFunction<String> scalar=s->Expression.eval(s,Expression.Angle.RAD,m.variables()).re;
         near(((Number)PhysicalRegisterExpression.evaluate("Angle(VctA,VctB)",false,m.storedMatrices,m.storedVectors,scalar,true)).doubleValue(),Math.toRadians(10.304846468766),"angle radians");
@@ -61,8 +61,8 @@ public final class HF8PhysicalWorkflowTest {
         for(CommercialCalculator.Model model:CommercialCalculator.Model.values()){
             CommercialCalculator c=new CommercialCalculator(model);
             keys(c,"AC","1","2","÷","3","=");num(c.value(),4,"original division");
-            keys(c,"▼","▼","CORRECT","0","CORRECT");ok(c.reviewIndex()==1,"failed correction retains position");num(c.value(),4,"division by zero edit rollback");num(c.grandTotal(),4,"rollback GT");
-            keys(c,"CORRECT","2","CORRECT","▼");num(c.value(),6,"retry corrected division");num(c.grandTotal(),6,"corrected GT");
+            keys(c,"▼","▼","CORRECT","0","CORRECT");ok(c.error()&&c.reviewIndex()==-1&&c.totalRecordedSteps()==0,"manual: failed correction invalidates review");num(c.grandTotal(),4,"prior GT preserved");
+            c.resetRearMemoryButton();keys(c,"1","2","÷","3","=","▼","▼","CORRECT","2","CORRECT","▼");num(c.value(),6,"retry corrected division");num(c.grandTotal(),6,"corrected GT");
             c.resetRearMemoryButton();keys(c,"9","√","▼","▼","CORRECT");ok(!c.correcting(),"root result is not editable operand");
             keys(c,"▲","CORRECT","1","6","CORRECT","▼");num(c.value(),4,"root corrected from 9 to 16");
             c.resetRearMemoryButton();keys(c,"1","2","0","MU","2","5","%","5","+","5","=");num(c.grandTotal(),170,"markup and independent total");

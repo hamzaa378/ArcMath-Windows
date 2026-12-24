@@ -103,7 +103,7 @@ public final class EquationSolver {
         for(String name:variables(equation))if(name.equals(selected))present=true;
         if(!present)throw new IllegalArgumentException("Variable ERROR");
         String lower=equation.toLowerCase(Locale.ROOT);
-        if(lower.contains("integral(")||lower.contains("derivative(")||lower.contains("sigma(")||
+        if(lower.contains("integral(")||lower.contains("intg(")||lower.contains("derivative(")||lower.contains("diff(")||lower.contains("sigma(")||
            lower.contains("pol(")||lower.contains("rec(")||equation.indexOf(':')>=0)
             throw new IllegalArgumentException("Syntax ERROR: unsupported SOLVE function");
         int pos=equation.indexOf('=');
@@ -146,8 +146,8 @@ public final class EquationSolver {
                                          Expression.Angle angle,Map<String,Complex> args){
         args.put(selected,Complex.real(x));
         args.put(selected.toUpperCase(Locale.ROOT),Complex.real(x));
-        Complex l=Expression.eval(lhs,angle,args);
-        Complex r=Expression.eval(rhs,angle,args);
+        Complex l=Expression.evalReal(lhs,angle,args,java.util.Map.of());
+        Complex r=Expression.evalReal(rhs,angle,args,java.util.Map.of());
         if(!l.finite()||!r.finite()||Math.abs(l.im)>1e-9||Math.abs(r.im)>1e-9)
             throw new ArithmeticException("Math ERROR: real finite values required");
         double value=l.re-r.re;

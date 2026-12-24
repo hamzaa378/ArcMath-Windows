@@ -45,7 +45,7 @@ public final class CatalogModel {
         if(mode.equals("SPREADSHEET"))categories.add(group("Spreadsheet",
                 insertion("Min(","Min("),insertion("Max(","Max("),
                 insertion("Mean(","Mean("),insertion("Sum(","Sum("),
-                insertion(":",":"),leaf("Grab","SHEET_GRAB")));
+                insertion(":",":"),leaf("Grab","SHEET_GRAB"),insertion("$","$")));
         if(mode.equals("STATISTICS"))categories.add(group("Statistics",
                 pairedStatistics ?
                     group("Summation",leaf("Σx","STAT_VALUE:sumX"),
@@ -138,9 +138,9 @@ public final class CatalogModel {
         categories.add(group("Probability",probability.toArray(new Item[0])));
         categories.add(group("Numeric Calc",insertion("Absolute Value","abs("),leaf("Round Off","ROUND_OFF")));
         categories.add(group("Angle/Coord/Sexa",
-                insertion("Degrees","angledeg("),insertion("Radians","anglerad("),
-                insertion("Gradians","anglegrad("),leaf("Rect to Polar","RECT_TO_POLAR"),
-                leaf("Polar to Rect","POLAR_TO_RECT"),leaf("Degs Mins Secs","SEXAGESIMAL")));
+                insertion("Degrees","°"),insertion("Radians","ʳ"),
+                insertion("Gradians","ᵍ"),insertion("Rect to Polar","Pol("),
+                insertion("Polar to Rect","Rec("),insertion("Degs Mins Secs","°")));
         categories.add(group("Hyperbolic/Trig",
                 insertion("sinh","sinh("),insertion("cosh","cosh("),insertion("tanh","tanh("),
                 insertion("sinh⁻¹","asinh("),insertion("cosh⁻¹","acosh("),insertion("tanh⁻¹","atanh("),
@@ -162,6 +162,57 @@ public final class CatalogModel {
                 insertion("Negative","-"),insertion(",",","),
                 insertion("(","("),insertion(")",")")));
         return group("CATALOG",categories.toArray(new Item[0]));
+    }
+    /** Original CW Solver offers the Equation equals token; random and
+     * calculation-analysis commands excluded by the Solver reference. */
+    public static Item solver(){
+        List<Item> items=new ArrayList<>();
+        items.add(group("Equation",insertion("=","=")));
+        for(Item category:root("Calculate",true).children){
+            if(category.label.equals("Func Analysis")){
+                items.add(group("Func Analysis",insertion("Logarithm(logab)","logab("),
+                    insertion("Logarithm(log)","log("),insertion("Natural Logarithm","ln(")));
+            }else if(category.label.equals("Probability")){
+                List<Item> valid=new ArrayList<>();
+                for(Item item:category.children)if(!item.label.startsWith("Random"))valid.add(item);
+                items.add(group(category.label,valid.toArray(new Item[0])));
+            }else if(category.label.equals("Angle/Coord/Sexa")){
+                List<Item> valid=new ArrayList<>();
+                for(Item item:category.children)if(!item.label.equals("Rect to Polar")&&!item.label.equals("Polar to Rect"))valid.add(item);
+                items.add(group(category.label,valid.toArray(new Item[0])));
+            }else items.add(category);
+        }
+        return group("CATALOG",items.toArray(new Item[0]));
+    }
+    /** Scalar calculation commands offered by the original CW across app-specific
+     * input editors (manual Advanced Calculations). Coordinate-pair output and
+     * separate sexagesimal formatting are not scalar editor inserts. */
+    public static Item scalarEditor(){
+        List<Item> out=new ArrayList<>();
+        for(Item category:root("Calculate",true).children){
+            if(category.label.equals("Angle/Coord/Sexa")){
+                out.add(group(category.label,insertion("Degrees","°"),insertion("Radians","ʳ"),insertion("Gradians","ᵍ")));
+            }else out.add(category);
+        }
+        return group("CATALOG",out.toArray(new Item[0]));
+    }
+    public static Item registerEditor(boolean matrix){
+        List<Item> groups=new ArrayList<>();
+        String prefix=matrix?"Mat":"Vct";
+        List<Item> register=new ArrayList<>();
+        for(String suffix:new String[]{"A","B","C","D","Ans"})register.add(insertion(prefix+suffix,prefix+suffix));
+        if(matrix)register.add(group("Matrix Calc",
+            insertion("Matrix Squared","^2"),insertion("Matrix Cubed","^3"),insertion("Inverse Matrix","^-1"),
+            insertion("Determinant","Det("),insertion("Transposition","Trn("),insertion("Identity","Identity(")));
+        else register.add(group("Vector Calc",insertion("Dot Product","·"),insertion("Cross Product","×"),
+            insertion("Angle","Angle("),insertion("Unit Vector","UnitV(")));
+        groups.add(group(matrix?"Matrix":"Vector",register.toArray(new Item[0])));
+        for(Item category:root("Calculate",true).children){
+            if(category.label.equals("Numeric Calc"))
+                groups.add(group(category.label,insertion("Absolute Value","Abs("),leaf("Round Off","ROUND_OFF")));
+            else groups.add(category);
+        }
+        return group("CATALOG",groups.toArray(new Item[0]));
     }
     public static Item functions(){return group("FUNCTION",
             leaf("Define f(x)","DEFINE_F"),leaf("Define g(x)","DEFINE_G"),

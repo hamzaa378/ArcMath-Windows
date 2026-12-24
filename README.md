@@ -1,6 +1,6 @@
-# ArcMath Studio: Desktop v4.26.20
+# ArcMath Studio: Desktop v4.26.22
 
-ArcMath Studio is a Java Swing calculator for Windows and Linux, with five profiles and one complete desktop source tree. v4.26.20 keeps the responsive desktop improvements and corrects quadratic Statistics estimates, CW settings feedback and reset behavior, and MJ-12D idle shutoff. See the [v4.26.20 release notes](docs/RELEASE_4.26.20.md), the earlier [responsive update](docs/RESPONSIVE_DESKTOP_UPDATE.md), and the [Equivalence Fix report](docs/EQUIVALENCE_FIX_RELEASE.md). The Swing build does not require a mobile SDK.
+ArcMath Studio is a Java Swing calculator for Windows and Linux, with five profiles and one complete desktop source tree. v4.26.22 adds a four-profile calculator parity audit, contextual menus and memory fixes, large-key desktop touch view, and a clearer Advanced task browser. See the [release report](docs/RELEASE_4.26.22.md). v4.26.21 improves physical menu and prompt fidelity, particularly Scientific Classic. See the [menu parity report](docs/RELEASE_4.26.21.md). v4.26.20 keeps the responsive desktop improvements and corrects quadratic Statistics estimates, CW settings feedback and reset behavior, and MJ-12D idle shutoff. See the [v4.26.20 release notes](docs/RELEASE_4.26.20.md), the earlier [responsive update](docs/RESPONSIVE_DESKTOP_UPDATE.md), and the [Equivalence Fix report](docs/EQUIVALENCE_FIX_RELEASE.md). The Swing build does not require a mobile SDK.
 
 ![ArcMath Studio desktop preview](docs/desktop-preview.png)
 
@@ -98,3 +98,9 @@ Commit the contents of the extracted folder, including `.github`, `.gitignore`, 
 ## License and trademarks
 
 No license has been selected on the owner's behalf. Before publishing publicly or granting redistribution rights, choose a license that you are authorized to apply and review third-party rights and branding. Product model names are used descriptively; this project is not affiliated with their manufacturer.
+
+## Large keys / touch view
+
+Choose **Settings → Large keys / touch view** or **Display → Toggle large keys / touch view**. The replica keeps its proportions; scroll to reach each key. LCD and Keys jump to their regions, Panels jumps to an Advanced side panel, and Fit returns to the ordinary window-fitting layout. OS single-pointer touch promoted to mouse input follows the same Swing event route. Physical touchscreen hardware and sensor-driven auto-rotation still require a real Windows device test.
+
+For the expanded regression suite, run `bash scripts/test_extended_parity_audit.sh /absolute/path/to/captures` after building with Java 17+.

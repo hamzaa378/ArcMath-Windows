@@ -58,7 +58,7 @@ public final class HF10ModelRegressionTest {
         eval(m,"2+ln(0)*3");ok(m.errorState()!=null,"domain error classified");System.out.println("Domain location parserLocated="+m.errorState().parserLocated()+" caret="+m.errorState().caret());
         eval(m,"2+sin(30");near(m.answer().re,2.5,"virtual closure is valid by existing MathIO semantics");
         ok(m.variable("A").re==19,"variable remains intact");
-        m.switchCalculatorProfile(CalculatorProfile.ES);eval(m,"9/0");ok(m.errorState()==null,"ES retains independent presentation");m.press("RIGHT");ok(m.cursor()==3,"ES recovery unchanged");
+        m.switchCalculatorProfile(CalculatorProfile.ES);eval(m,"9/0");ok(m.errorState()!=null&&m.errorState().caret()==3,"ES manual error prompt and caret after zero");m.press("RIGHT");ok(m.errorState()==null&&m.cursor()==3,"ES recovers the original editable expression");
         m.switchCalculatorProfile(CalculatorProfile.ENHANCED);eval(m,"9/0");ok(m.errorState()==null,"Advanced does not adopt physical CW error state");
     }
     static void dimensionsAndLegacy(){

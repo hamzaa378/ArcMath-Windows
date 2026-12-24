@@ -186,7 +186,9 @@ public final class ModeInputOutputAudit {
                 c.press("1");
                 for(int i=0;i<155;i++){c.press("+");c.press("1");}
                 c.press("=");
-                demand(c.totalRecordedSteps()>150&&c.reviewableSteps().size()==150,"review tape does not stop at 150");
+                demand(c.totalRecordedSteps()>150,"review count exceeds capacity");
+                demand(p==CalculatorProfile.DJ_120D?c.reviewableSteps().size()==150&&c.canReview():c.reviewableSteps().isEmpty()&&!c.canReview(),
+                    "DJ retains first 150; MJ cannot review beyond 150");
                 near(156,c.value().doubleValue());
             }
         });

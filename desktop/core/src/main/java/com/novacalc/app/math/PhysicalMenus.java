@@ -28,7 +28,7 @@ public final class PhysicalMenus {
         // causing RIGHT to appear unresponsive although EXE worked.
         if(page.equals("STATISTICS • TOOLS"))return index<3;
         if(page.equals("STATISTICS • Edit"))return index==1;
-        if(page.startsWith("CW • SPREADSHEET • "))return index==6||index==7||index==8;
+        if(page.equals("SPREADSHEET • TOOLS")||page.startsWith("CW • SPREADSHEET • "))return index==6||index==7||index==8;
         if(page.equals("DISTRIBUTION"))return index==0||index==1||index==5||index==6;
         if(page.equals("DISTRIBUTION • TOOLS"))return index==0;
         if(page.equals("CW • MATH BOX"))return index<2;

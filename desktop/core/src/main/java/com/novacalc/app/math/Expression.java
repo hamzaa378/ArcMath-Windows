@@ -36,7 +36,9 @@ public final class Expression {
         return eval(source,angle,variables,Collections.<String,String>emptyMap());
     }
     public static Complex eval(String source,Angle angle,Map<String,Complex> variables,
-                               Map<String,String> definitions){
+                               Map<String,String> definitions){return eval(source,angle,variables,definitions,false);}
+    public static Complex evalReal(String source,Angle angle,Map<String,Complex> variables,Map<String,String> definitions){return eval(source,angle,variables,definitions,true);}
+    private static Complex eval(String source,Angle angle,Map<String,Complex> variables,Map<String,String> definitions,boolean realOnly){
         // The public string-entry API represents LineIO: unmatched grouping
         // delimiters are a syntax error. The MathIO AST editor may separately
         // evaluate an intentionally unfinished group with a virtual closure.
@@ -48,7 +50,7 @@ public final class Expression {
             else if(c==')'&&--depth<0)throw new IllegalArgumentException("Unbalanced parentheses");
         }
         if(depth!=0)throw new IllegalArgumentException("Missing closing parenthesis");
-        return MathIOEvaluator.eval(MathIODocument.parse(source),angle,variables,definitions);
+        return MathIOEvaluator.calculate(MathIODocument.parse(source),angle,variables,definitions,realOnly).value;
     }
     public static Complex[] evalStatements(String source,Angle angle,Map<String,Complex> vars){
         return evalStatements(source,angle,vars,Collections.<String,String>emptyMap());

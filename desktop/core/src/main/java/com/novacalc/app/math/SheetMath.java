@@ -67,7 +67,17 @@ public final class SheetMath {
         try{cached[row][col]=value(row,col,new boolean[ROWS][COLS],new HashMap<>());}
         catch(RuntimeException ex){cached[row][col]=Double.NaN;}
     }
+    private java.util.function.Supplier<Map<String,Complex>> variables=java.util.Collections::emptyMap;
+    private java.util.function.Supplier<Map<String,String>> definitions=java.util.Collections::emptyMap;
     private Expression.Angle angle=Expression.Angle.DEG;
+    private java.util.function.Supplier<Expression.Angle> angleSource=()->angle;
+    public void setContext(java.util.function.Supplier<Map<String,Complex>> variables,
+            java.util.function.Supplier<Map<String,String>> definitions,
+            java.util.function.Supplier<Expression.Angle> angleSource){
+        this.variables=java.util.Objects.requireNonNull(variables);
+        this.definitions=java.util.Objects.requireNonNull(definitions);
+        this.angleSource=java.util.Objects.requireNonNull(angleSource);
+    }
     public void setAngle(Expression.Angle angle){if(angle==null)throw new IllegalArgumentException("Angle required");this.angle=angle;}
     public SheetMath(){for(String[] row:cells)Arrays.fill(row,"");}
     public static int[] address(String address){
@@ -232,7 +242,7 @@ public final class SheetMath {
             refs.appendReplacement(sb,Matcher.quoteReplacement("("+Double.toString(v)+")"));
         }
         refs.appendTail(sb);
-        Complex answer=Expression.eval(sb.toString(),angle);
+        Complex answer=Expression.eval(sb.toString(),angleSource.get(),variables.get(),definitions.get());
         if(!answer.finite()||Math.abs(answer.im)>1e-10)
             throw new IllegalArgumentException("Spreadsheet result must be finite and real");
         return answer.re;

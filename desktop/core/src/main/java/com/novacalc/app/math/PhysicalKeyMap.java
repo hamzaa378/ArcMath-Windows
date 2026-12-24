@@ -35,8 +35,9 @@ public final class PhysicalKeyMap {
             case "Ans": return null; // ES SHIFT Ans is DRG angle-unit selection
             // Original ES SHIFT+× and SHIFT+÷ are the physical nPr/nCr keys.
             // Do not turn SHIFT+× into a power shortcut.
-            case "+": return cw ? "°" : null; // CW SHIFT + plus: DMS entry
-            case ")": return cw ? "," : null; // CW SHIFT + right parenthesis: comma
+            case "+": return cw ? "°" : "Pol("; // CW SHIFT + plus: DMS entry
+            case ")": return ",";
+            case "−":case "-": return cw?null:"Rec("; // ES SHIFT minus: rectangular conversion
             case "×": return cw ? null : "nPr";
             case "÷": return cw ? null : "nCr";
             case "0": return cw ? "x" : "rnd(";
@@ -68,10 +69,10 @@ public final class PhysicalKeyMap {
             case "AC": return "OFF";
             case "DEL": return "INS";
             case "RCL": return "STO";
-            case "4": return cw ? "A" : "";
-            case "5": return cw ? "B" : "";
+            case "4": return cw ? "A" : "MATRIX";
+            case "5": return cw ? "B" : "VECTOR";
             case "6": return cw ? "C" : "";
-            case "2": return cw ? "E" : "";
+            case "2": return cw ? "E" : "CMPLX";
             case "3": return cw ? "F" : "BASE";
             case "0": return cw ? "x" : "Rnd";
             case ".": return cw ? "y" : "Ran#";
@@ -81,14 +82,15 @@ public final class PhysicalKeyMap {
             case "a b/c": return cw ? "mixed" : "d/c";
             case "Ans": return cw ? "" : "DRG▶";
             case "M+": return "M−";
-            case "ENG": return "Pol";
+            case "ENG": return cw?"":"←";
             case "S⇔D": return cw?"":"a b/c";
             case "x": return cw ? "QR" : "";
             case "FUNCTION": return cw ? "f↔g" : "";
             // STYLE is a NovaCalc extension available only in SETTINGS,
             // not an invented physical SHIFT legend.
-            case "+": return cw ? "°′″" : "";
-            case ")": return cw ? "," : "";
+            case "+": return cw ? "°′″" : "Pol";
+            case "−":case "-": return cw?"":"Rec";
+            case ")": return ",";
             case "(": return cw ? "=" : "";
             case "×": return cw ? "" : "nPr";
             case "÷": return cw ? "" : "nCr";

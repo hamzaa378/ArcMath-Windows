@@ -34,6 +34,9 @@ public final class AdvancedP0P1Panel extends JPanel {
     private final JComboBox<String> categories=new JComboBox<>(AdvancedTaskCatalog.CATEGORIES);
     private final DefaultListModel<String> taskNames=new DefaultListModel<>();
     private final JList<String> taskList=new JList<>(taskNames);
+    private final JCheckBox availableTasksOnly=new JCheckBox("Available on desktop only");
+    private final JLabel routeDetail=new JLabel(" ");
+    private final JButton openTask=new JButton("Open task");
     private List<AdvancedTaskCatalog.Task> visibleTasks=new ArrayList<>();
     private Set<Integer> pins=new LinkedHashSet<>();
     private List<Integer> recent=new ArrayList<>();
@@ -60,6 +63,7 @@ public final class AdvancedP0P1Panel extends JPanel {
         refreshDatasets();refreshBrowser();
     }
     public AdvancedP0P1Session session(){return engine;}
+    public int selectedTab(){return tabs.getSelectedIndex();}
     public void showTab(int tab){tabs.setSelectedIndex(Math.max(0,Math.min(tab,tabs.getTabCount()-1)));}
     private static JTextArea area(int rows){JTextArea t=new JTextArea(rows,52);t.setLineWrap(true);t.setWrapStyleWord(true);return t;}
     private static JPanel column(){JPanel p=new JPanel();p.setLayout(new BoxLayout(p,BoxLayout.Y_AXIS));return p;}
@@ -94,12 +98,13 @@ public final class AdvancedP0P1Panel extends JPanel {
     private JPanel browser(){
         JPanel p=new JPanel(new BorderLayout(4,4));
         JPanel options=new JPanel(new BorderLayout(5,4));options.add(line("Search",search),BorderLayout.NORTH);
-        options.add(line("Category",categories),BorderLayout.SOUTH);p.add(options,BorderLayout.NORTH);
+        options.add(line("Category",categories),BorderLayout.CENTER);options.add(availableTasksOnly,BorderLayout.SOUTH);p.add(options,BorderLayout.NORTH);
         taskList.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);p.add(new JScrollPane(taskList),BorderLayout.CENTER);
         JPanel actions=new JPanel(new FlowLayout(FlowLayout.LEFT));
-        JButton open=new JButton("Open task"),pin=new JButton("Pin / Unpin"),clear=new JButton("Clear search");
-        open.addActionListener(e->{int i=taskList.getSelectedIndex();if(i<0)return;
+        JButton pin=new JButton("Pin / Unpin"),clear=new JButton("Clear search");
+        openTask.addActionListener(e->{int i=taskList.getSelectedIndex();if(i<0)return;
             AdvancedTaskCatalog.Task task=visibleTasks.get(i);
+            if(AdvancedDesktopRoutes.route(task.id).availability()==AdvancedDesktopRoutes.Availability.NOT_PORTED)return;
             recent=AdvancedTaskCatalog.pushRecent(recent,task.id);savePreferences();
             switch(task.id){case 36:showTab(1);return;case 37:showTab(2);return;
                 case 38:showTab(3);return;case 39:showTab(4);return;
@@ -107,8 +112,11 @@ public final class AdvancedP0P1Panel extends JPanel {
         });
         pin.addActionListener(e->{int i=taskList.getSelectedIndex();if(i<0)return;
             int id=visibleTasks.get(i).id;if(!pins.add(id))pins.remove(id);savePreferences();refreshBrowser();});
-        clear.addActionListener(e->{search.setText("");categories.setSelectedIndex(0);refreshBrowser();});
-        actions.add(open);actions.add(pin);actions.add(clear);p.add(actions,BorderLayout.SOUTH);
+        clear.addActionListener(e->{search.setText("");categories.setSelectedIndex(0);availableTasksOnly.setSelected(false);refreshBrowser();});
+        actions.add(openTask);actions.add(pin);actions.add(clear);
+        JPanel footer=new JPanel(new BorderLayout());footer.add(routeDetail,BorderLayout.NORTH);footer.add(actions,BorderLayout.SOUTH);p.add(footer,BorderLayout.SOUTH);
+        taskList.addListSelectionListener(e->{if(!e.getValueIsAdjusting())updateRouteDetail();});
+        availableTasksOnly.addActionListener(e->refreshBrowser());
         search.getDocument().addDocumentListener(new DocumentListener(){public void insertUpdate(DocumentEvent e){refreshBrowser();}
             public void removeUpdate(DocumentEvent e){refreshBrowser();}public void changedUpdate(DocumentEvent e){refreshBrowser();}});
         categories.addActionListener(e->refreshBrowser());return p;
@@ -116,8 +124,21 @@ public final class AdvancedP0P1Panel extends JPanel {
     private void refreshBrowser(){
         int old=taskList.getSelectedIndex();
         visibleTasks=AdvancedTaskCatalog.find(search.getText(),(String)categories.getSelectedItem(),pins,recent);
-        taskNames.clear();for(AdvancedTaskCatalog.Task t:visibleTasks){taskNames.addElement((pins.contains(t.id)?"★  ":"")+t.label+"  ·  "+t.category);}
+        if(availableTasksOnly.isSelected())visibleTasks.removeIf(t->AdvancedDesktopRoutes.route(t.id).availability()==AdvancedDesktopRoutes.Availability.NOT_PORTED);
+        taskNames.clear();for(AdvancedTaskCatalog.Task t:visibleTasks){
+            var route=AdvancedDesktopRoutes.route(t.id);
+            String badge=route.availability()==AdvancedDesktopRoutes.Availability.NOT_PORTED?" [Not ported]":route.availability()==AdvancedDesktopRoutes.Availability.LIMITED?" [Limited]":"";
+            taskNames.addElement((pins.contains(t.id)?"★  ":"")+t.label+badge+"  ·  "+t.category);
+        }
         if(!visibleTasks.isEmpty())taskList.setSelectedIndex(Math.min(Math.max(old,0),visibleTasks.size()-1));
+        updateRouteDetail();
+    }
+    private void updateRouteDetail(){
+        int i=taskList.getSelectedIndex();
+        if(i<0||i>=visibleTasks.size()){openTask.setEnabled(false);routeDetail.setText("No matching tools");return;}
+        var route=AdvancedDesktopRoutes.route(visibleTasks.get(i).id);
+        openTask.setEnabled(route.availability()!=AdvancedDesktopRoutes.Availability.NOT_PORTED);
+        routeDetail.setText("<html>"+route.detail()+"</html>");routeDetail.setToolTipText(route.detail());
     }
     private JPanel batch(){
         JPanel p=column();p.add(line("Function of x",batchFormula));

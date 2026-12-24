@@ -1,4 +1,4 @@
-; ArcMath Studio 4.26.20 | NSIS 3 MultiUser installer
+; ArcMath Studio 4.26.22 | NSIS 3 MultiUser installer
 ; Build on Windows after jpackage has generated the full ArcMath Studio app image.
 ; makensis /DAPP_IMAGE="C:\path\ArcMathStudio" /DOUTPUT_DIR="C:\path\dist" NovaCalcInstaller.nsi
 Unicode true
@@ -9,7 +9,7 @@ Unicode true
   !error "Pass /DOUTPUT_DIR=<full destination folder>"
 !endif
 !define APP_NAME "ArcMath Studio"
-!define APP_VERSION "4.26.20"
+!define APP_VERSION "4.26.22"
 !define APP_PUBLISHER "ArcMath Studio"
 !define REG_UNINSTALL "Software\Microsoft\Windows\CurrentVersion\Uninstall\ArcMathStudio"
 
@@ -30,15 +30,15 @@ Unicode true
 !include "LogicLib.nsh"
 
 Name "${APP_NAME} ${APP_VERSION}"
-OutFile "${OUTPUT_DIR}\ArcMathStudio_v4.26.20_Windows_Setup.exe"
+OutFile "${OUTPUT_DIR}\ArcMathStudio_v4.26.22_Windows_Setup.exe"
 InstallDir "$LOCALAPPDATA\Programs\ArcMathStudio"
 ShowInstDetails show
 ShowUninstDetails show
 SetCompressor /SOLID lzma
-BrandingText "ArcMath Studio 4.26.20 · shared Java AST engine"
-VIProductVersion "4.26.20.0"
+BrandingText "ArcMath Studio 4.26.22 · shared Java AST engine"
+VIProductVersion "4.26.22.0"
 VIAddVersionKey "ProductName" "ArcMath Studio"
-VIAddVersionKey "ProductVersion" "4.26.20"
+VIAddVersionKey "ProductVersion" "4.26.22"
 VIAddVersionKey "FileDescription" "ArcMath Studio Windows setup (per-user or all-users)"
 VIAddVersionKey "CompanyName" "ArcMath Studio"
 
@@ -75,7 +75,7 @@ Section "ArcMath Studio Calculator" Main
     CreateShortCut "$SMPROGRAMS\ArcMathStudio\ArcMath Studio.lnk" "$INSTDIR\ArcMathStudio.exe"
     ${If} $MultiUser.InstallMode == "AllUsers"
         WriteRegStr HKLM "Software\ArcMathStudio" "InstallDir" "$INSTDIR"
-        WriteRegStr HKLM "${REG_UNINSTALL}" "DisplayName" "ArcMath Studio 4.26.20"
+        WriteRegStr HKLM "${REG_UNINSTALL}" "DisplayName" "ArcMath Studio 4.26.22"
         WriteRegStr HKLM "${REG_UNINSTALL}" "DisplayVersion" "${APP_VERSION}"
         WriteRegStr HKLM "${REG_UNINSTALL}" "Publisher" "${APP_PUBLISHER}"
         WriteRegStr HKLM "${REG_UNINSTALL}" "InstallLocation" "$INSTDIR"
@@ -84,7 +84,7 @@ Section "ArcMath Studio Calculator" Main
         WriteRegDWORD HKLM "${REG_UNINSTALL}" "NoRepair" 1
     ${Else}
         WriteRegStr HKCU "Software\ArcMathStudio" "InstallDir" "$INSTDIR"
-        WriteRegStr HKCU "${REG_UNINSTALL}" "DisplayName" "ArcMath Studio 4.26.20"
+        WriteRegStr HKCU "${REG_UNINSTALL}" "DisplayName" "ArcMath Studio 4.26.22"
         WriteRegStr HKCU "${REG_UNINSTALL}" "DisplayVersion" "${APP_VERSION}"
         WriteRegStr HKCU "${REG_UNINSTALL}" "Publisher" "${APP_PUBLISHER}"
         WriteRegStr HKCU "${REG_UNINSTALL}" "InstallLocation" "$INSTDIR"

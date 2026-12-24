@@ -101,6 +101,7 @@ public final class NaturalMathLayout {
     private static Node text(String value,float size){
         Node n=new Node();
         if(value.isEmpty())value="□";
+        value=EsScientificToken.display(value);
         n.glyphs.add(new Glyph(value,0,0,size));
         // Screen-independent metric estimate. Canvas performs final glyph drawing.
         float units=0;

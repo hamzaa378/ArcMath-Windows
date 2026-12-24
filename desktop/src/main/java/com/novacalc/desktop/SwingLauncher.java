@@ -1,4 +1,5 @@
 package com.novacalc.desktop;
+import com.novacalc.app.math.EsScientificToken;
 
 import com.novacalc.app.math.CalculatorProfile;
 import com.novacalc.app.math.OriginalModelIdentity;
@@ -327,6 +328,7 @@ public final class SwingLauncher {
         javax.swing.JPopupMenu menu=new javax.swing.JPopupMenu();
         menu.add(item("Choose calculator profile…",this::profileChooser));
         menu.add(item("Show / hide calculation history",()->shell.showHistory(window)));
+        menu.add(item(isLargeKeys()?"Fit calculator to window":"Large keys / touch view",()->setLargeKeys(!isLargeKeys())));
         menu.add(item("Keyboard-accessible keypad (Ctrl+K)",this::physicalKeyChooser));
         if(commercialFace!=null)menu.add(item("Business options…",commercialFace::showOptions));
         else{
@@ -360,6 +362,7 @@ public final class SwingLauncher {
             if(hardwareSession!=null)face.setHardwareView(hardwareSession.view());refresh();}));
         JMenu display=new JMenu("Display");
         display.add(item("Android-style immersive view (F11)",()->setApkView(!apkView)));
+        display.add(item("Toggle large keys / touch view",()->setLargeKeys(!isLargeKeys())));
         display.add(item("Full result (Ctrl+L)",this::fullResultInspector));
         display.add(item("Larger LCD text",()->{face.setTypeScale(face.typeScale()+.1f);if(!model.enhanced())model.setDesktopLcdScale(face.typeScale());refresh();}));
         display.add(item("Smaller LCD text",()->{face.setTypeScale(face.typeScale()-.1f);if(!model.enhanced())model.setDesktopLcdScale(face.typeScale());refresh();}));
@@ -395,7 +398,7 @@ public final class SwingLauncher {
              "Spreadsheet formula Grab: CATALOG > Spreadsheet > Grab or Ctrl+G\n"+
              "Ctrl+1/2/3: ES/CW/Enhanced   Ctrl+M: app menu   Ctrl+E: Enhanced tools\n"+
              "All modes use the physical calculator keypad and its LCD.\n"+
-             "Enhanced graph: ▲▼ selects input; EXE advances; TOOLS shows graph actions.","ArcMath Studio v4.26.20",JOptionPane.INFORMATION_MESSAGE)));
+             "Enhanced graph: ▲▼ selects input; EXE advances; TOOLS shows graph actions.","ArcMath Studio v4.26.22",JOptionPane.INFORMATION_MESSAGE)));
         help.add(item("Parity / verification status",()->JOptionPane.showMessageDialog(window,
              "v4.21: Original Android v4.18.3 AST math classes, and model-derived physical key geometry.\n"+
              "The hardware-inspired face, app chooser, keyboard and in-LCD mode navigation are usable.\n"+
@@ -451,6 +454,19 @@ public final class SwingLauncher {
         rootPane.revalidate();rootPane.repaint();
     }
     public boolean isApkView(){return apkView;}
+    public boolean isLargeKeys(){return shell.isLargeKeys();}
+    public void setLargeKeys(boolean enabled){
+        shell.setLargeKeys(enabled,()->commercialFace!=null?commercialFace:face,()->{
+            if(graphWorkbenchVisible)return graphWorkbench;
+            if(workspaceVisible)return workspace;
+            if(isAdvancedNotebookVisible())return advancedNotebook;
+            if(isAdvancedSurfaceVisible())return surfacePanel;
+            if(isP0P1Visible())return p0p1Panel;
+            return null;
+        },()->setLargeKeys(false));
+        refresh();
+    }
+    TouchViewport touchViewport(){return shell.touchViewport();}
 
     /** Android v4.21.1 portrait chooser: five VERTICALLY stacked profile cards.
      * The original APK also has a five-across landscape layout, but the
@@ -560,7 +576,15 @@ public final class SwingLauncher {
         screen.setBorder(BorderFactory.createEmptyBorder(14,13,14,13));
         JLabel head=new JLabel("<html><b>ARCMATH / ADVANCED</b><br>Graph • Algebra • Geometry • Data</html>",SwingConstants.CENTER);
         head.setFont(new Font(Font.SANS_SERIF,Font.PLAIN,19));
-        head.setForeground(new Color(244,247,254));screen.add(head,BorderLayout.NORTH);
+        head.setForeground(new Color(244,247,254));
+        JPanel headline=new JPanel(new BorderLayout(0,6));headline.setOpaque(false);headline.add(head,BorderLayout.NORTH);
+        JPanel quick=new JPanel(new java.awt.GridLayout(1,2,6,0));quick.setOpaque(false);
+        JButton search=StudioTheme.button("Find a tool",StudioTheme.Key.SECONDARY),scientific=StudioTheme.button("Scientific calculator",StudioTheme.Key.FUNCTION);
+        search.setName("arcmath.advanced.findTool");scientific.setName("arcmath.advanced.scientific");
+        search.addActionListener(e->{studioOverlay.setVisible(false);studioOverlay=null;advancedStudioAction(12);});
+        scientific.addActionListener(e->{studioOverlay.setVisible(false);studioOverlay=null;advancedStudioAction(11);});
+        quick.add(search);quick.add(scientific);quick.setPreferredSize(new Dimension(1,38));
+        headline.add(quick,BorderLayout.CENTER);screen.add(headline,BorderLayout.NORTH);
         JPanel tiles=new JPanel(new java.awt.GridLayout(9,2,7,7));
         tiles.setOpaque(false);
         for(int i=0;i<STUDIO_TITLES.length;i++){
@@ -589,6 +613,11 @@ public final class SwingLauncher {
     public AdvancedStudioGraphSession advancedGraphSession(){return advancedGraphSession;}
     public String advancedWorkbenchStage(){return advancedWorkflow==null?"":advancedWorkflow.stage().name();}
     private void advancedStudioAction(int index){
+        // The dashboard may have been opened with a graph or another
+        // input workflow still underneath. Only one route may own the LCD.
+        advancedWorkflow=null;studioWorkflow=null;extendedWorkflow=null;scalarWorkflow=null;catalogForm=null;
+        hardwareSession=null;graphWorkflow=null;closeWorkspace();closeGraphWorkbench();closeAdvancedNotebook();closeAdvancedSurface();closeP0P1Panel();
+        face.clearHardwareView();closeOverlay();deviceMenus.close();
         switch(index){
             case 0:openGraphWorkbench();break;
             case 2:openExtendedWorkflow(AdvancedStudioExtendedWorkflow.Area.PLOTS);break;
@@ -643,21 +672,40 @@ public final class SwingLauncher {
     }
     private void closeP0P1ToStudio(){closeP0P1Panel();advancedStudioHome();}
     private void p0p1Task(int id){
-        // Existing Android task IDs remain stable. Dispatch only to the
-        // corresponding existing desktop route; do not fabricate implemented tools.
+        // The Android task catalog is broader than the ported desktop UI.
+        // Only dispatch to a real route; never pass off a related menu as the
+        // missing calculator tool.
+        if(AdvancedDesktopRoutes.route(id).availability()==AdvancedDesktopRoutes.Availability.NOT_PORTED)return;
         switch(id){
-            case 0:case 12:case 27:case 28:case 30:closeP0P1Panel();openGraphWorkbench();break;
+            case 0:case 12:case 30:closeP0P1Panel();openGraphWorkbench();break;
             case 1:case 14:closeP0P1Panel();openAdvancedNotebook();break;
             case 3:case 18:closeP0P1Panel();openStudioWorkflow(AdvancedStudioParityWorkflow.Stage.SYMBOLIC_MENU);break;
-            case 13:case 15:case 16:case 22:closeP0P1Panel();openExtendedWorkflow(AdvancedStudioExtendedWorkflow.Area.SURFACE);break;
-            case 19:case 20:case 21:case 26:case 31:case 33:closeP0P1Panel();openExtendedWorkflow(AdvancedStudioExtendedWorkflow.Area.DATA);break;
-            case 6:case 7:case 8:case 9:case 10:case 23:case 24:case 25:case 29:case 32:case 34:
-                closeP0P1Panel();openStudioWorkflow(AdvancedStudioParityWorkflow.Stage.FILES_MENU);break;
-            case 2:case 17:case 35:closeP0P1Panel();openAdvancedWorkbench();break;
-            case 11:case 4:closeP0P1Panel();openAdvancedWorkbench();break;
-            default:JOptionPane.showMessageDialog(window,
-                "This Advanced task still requires a specific desktop workflow.\nAndroid action ID: "+id,
-                "Parity remaining",JOptionPane.INFORMATION_MESSAGE);break;
+            case 5:closeP0P1Panel();showHistory();break;
+            case 7:case 8:
+                closeP0P1Panel();openStudioWorkflow(AdvancedStudioParityWorkflow.Stage.FILES_MENU);
+                studioWorkflow.select(id==7?0:1);studioWorkflow.press("EXE");refresh();break;
+            case 11:closeP0P1Panel();enhancedTools();break;
+            case 13:
+                closeP0P1Panel();openExtendedWorkflow(AdvancedStudioExtendedWorkflow.Area.SURFACE);
+                extendedWorkflow.select(0);extendedWorkflow.press("EXE");refresh();break;
+            case 15:
+                closeP0P1Panel();openExtendedWorkflow(AdvancedStudioExtendedWorkflow.Area.SURFACE);
+                extendedWorkflow.select(6);refresh();break;
+            case 20:
+                closeP0P1Panel();openAdvancedWorkbench();
+                advancedWorkflow.selectGroup(com.novacalc.app.math.AdvancedMathWorkbench.Group.PROBABILITY.ordinal());refresh();break;
+            case 21:
+                closeP0P1Panel();openExtendedWorkflow(AdvancedStudioExtendedWorkflow.Area.DATA);
+                extendedWorkflow.select(3);extendedWorkflow.press("EXE");refresh();break;
+            case 27:closeP0P1Panel();openExtendedWorkflow(AdvancedStudioExtendedWorkflow.Area.PLOTS);break;
+            case 28:case 37:openP0P1Panel(2);break;
+            case 29:closeP0P1Panel();openStudioWorkflow(AdvancedStudioParityWorkflow.Stage.FILES_MENU);break;
+            case 34:case 39:openP0P1Panel(4);break;
+            case 35:
+                closeP0P1Panel();openAdvancedWorkbench();advancedWorkflow.selectGroup(com.novacalc.app.math.AdvancedMathWorkbench.Group.MATRICES.ordinal());refresh();break;
+            case 36:openP0P1Panel(1);break;
+            case 38:openP0P1Panel(3);break;
+            default:break;
         }
     }
     private void showPhysicalDiagnostic(){
@@ -962,7 +1010,7 @@ public final class SwingLauncher {
         area.setText(advancedWorkflow!=null?advancedWorkflow.result():scalarWorkflow!=null?scalarWorkflow.fullText():hardwareSession!=null?hardwareSession.fullText():
             workspaceVisible && !workspace.outputText().isEmpty()?
             "Mode: "+model.mode()+"\nOperation: "+workspace.operation()+"\nResult:\n"+workspace.outputText():
-            "Mode: "+model.mode()+"\nExpression: "+model.input()+"\nResult:\n"+model.fullResult());
+            "Mode: "+model.mode()+"\nExpression: "+model.lcdInput()+"\nResult:\n"+model.fullResult());
         area.setCaretPosition(0);
         JScrollPane scroll=new JScrollPane(area,JScrollPane.VERTICAL_SCROLLBAR_AS_NEEDED,JScrollPane.HORIZONTAL_SCROLLBAR_AS_NEEDED);
         scroll.setPreferredSize(new Dimension(640,260));
@@ -977,7 +1025,7 @@ public final class SwingLauncher {
         }
         String[] labels=new String[Math.min(20,records.size())];
         for(int i=0;i<labels.length;i++){
-            String value=records.get(i).expression.replace('\n',' ');
+            String value=EsScientificToken.display(records.get(i).expression).replace('\n',' ');
             labels[i]=(i+1)+"  "+(value.length()>30?value.substring(0,29)+"…":value);
         }
         enhancedPage("ENHANCED_HISTORY","ENHANCED • HISTORY",labels);
@@ -1000,7 +1048,7 @@ public final class SwingLauncher {
         if("ES_COMPLEX".equals(kind)){
             closeOverlay();
             if(index<2)model.insertCatalogToken(index==0?"arg(":"conj(");
-            else {model.setComplexPolar(index==2);model.reformatResult();}
+            else model.esComplexFormat(index==2);
             refresh();return;
         }
         if("PRECISION_SCI".equals(kind)||"PRECISION_FIX".equals(kind)){
@@ -1097,6 +1145,17 @@ public final class SwingLauncher {
     }
     /** Execute Android CatalogModel action codes without creating another parser. */
     private void physicalMenuAction(String command){
+        if(command.startsWith("IO_CHANGED:")){
+            if(hardwareSession!=null){
+                String[] parts=command.split(":");
+                hardwareSession.inputOutputChanged(Integer.parseInt(parts[1]),Integer.parseInt(parts[2]));
+            }
+            refresh();return;
+        }
+        if(command.startsWith("ES_RESET:")){
+            if(!command.endsWith(":1")){hardwareSession=null;scalarWorkflow=null;face.clearHardwareView();closeWorkspace();}
+            return;
+        }
         try{
             // Context-sensitive STAT Catalog entries must target the live
             // observation table and Statistics Calc, not the scalar editor.
@@ -1104,7 +1163,9 @@ public final class SwingLauncher {
                     hardwareSession.executeStatisticsCatalogAction(command)){
                 refresh();return;
             }
-            if(command.startsWith("INSERT:")){
+            if(command.startsWith("ES_STORE:")||command.startsWith("ES_RECALL:")){
+                if(hardwareSession!=null)hardwareSession.esMemory(command.substring(command.indexOf(':')+1),command.startsWith("ES_STORE:"));
+            }else if(command.startsWith("INSERT:")){
                 String token=command.substring(7);
                 if(catalogForm!=null)catalogForm.insert(token);
                 else if(hardwareSession!=null)hardwareSession.insertCatalogText(token);
@@ -1113,6 +1174,10 @@ public final class SwingLauncher {
                 String[] parts=command.substring(8).split(":");
                 String input=model.input();
                 model.insertCwConversion(Integer.parseInt(parts[0]),Integer.parseInt(parts[1]));
+            }else if(command.startsWith("ES_METRIC_CODE:")){
+                int code=Integer.parseInt(command.substring(15));
+                if(hardwareSession!=null)hardwareSession.insertCatalogText(EsScientificToken.conversion(code));
+                else model.insertEsMetricCode(code);
             }else if(command.startsWith("ES_CONVERT:")){
                 model.insertEsConversion(Integer.parseInt(command.substring(11)));
             }else if(command.startsWith("FORMAT:")){
@@ -1380,12 +1445,31 @@ public final class SwingLauncher {
             model.press("AC");deviceMenus.close();closeOverlay();
             hardwareSession=null;scalarWorkflow=null;face.clearHardwareView();refresh();return;
         }
+        if("Ans".equals(key)&&model.shift()&&!model.cwLayout()&&!deviceMenus.isOpen()&&overlayKind==null&&scalarWorkflow==null&&!model.mode().equals("BASE-N")){
+            model.press("SHIFT");
+            if(hardwareSession==null||hardwareSession.acceptsCatalogText())deviceMenus.esAngleUnit();
+            refresh();return;
+        }
+        if("hyp".equals(key)&&!model.cwLayout()&&!model.shift()&&!model.alpha()&&scalarWorkflow==null&&overlayKind==null&&!deviceMenus.isOpen()&&
+            (hardwareSession==null||hardwareSession.acceptsCatalogText())){
+            deviceMenus.esHyperbolic();refresh();return;
+        }
         if("2".equals(key)&&model.shift()&&!model.cwLayout()&&"CMPLX".equals(model.mode())&&hardwareSession==null&&scalarWorkflow==null&&overlayKind==null){
             model.press("SHIFT");setOverlay("ES_COMPLEX","CMPLX","arg","Conjg","r∠θ","a+bi");return;
         }
+        if("9".equals(key)&&model.shift()&&!model.cwLayout()){
+            model.press("SHIFT");closeOverlay();deviceMenus.esClear();refresh();return;
+        }
+        if("7".equals(key)&&model.shift()&&!model.cwLayout()&&scalarWorkflow==null&&!deviceMenus.isOpen()&&overlayKind==null){
+            model.press("SHIFT");
+            if(!model.mode().equals("BASE-N")&&(hardwareSession==null||hardwareSession.acceptsCatalogText()))deviceMenus.esConstants();
+            refresh();return;
+        }
         if("8".equals(key)&&model.shift()&&!model.cwLayout()&&
-           hardwareSession==null&&scalarWorkflow==null){
-            model.press("SHIFT");deviceMenus.esConversions();refresh();return;
+           scalarWorkflow==null&&!deviceMenus.isOpen()&&overlayKind==null){
+            model.press("SHIFT");
+            if(!java.util.Set.of("BASE-N","TABLE").contains(model.mode())&&(hardwareSession==null||hardwareSession.acceptsCatalogText()))deviceMenus.esConversions();
+            refresh();return;
         }
         if("MODE".equals(key)&&model.shift()){
             model.press("SHIFT");deviceMenus.settings();refresh();return;
@@ -1514,6 +1598,16 @@ public final class SwingLauncher {
         if(deviceMenus.isOpen()){
             if("SHIFT".equals(key))model.press(key);else deviceMenus.press(key);refresh();return;
         }
+        if(hardwareSession!=null&&overlayKind==null&&!model.cwLayout()&&"RCL".equals(key)){
+            boolean store=model.shift();if(store)model.press("SHIFT");
+            if(hardwareSession.esMemoryAvailable(store))deviceMenus.memory(store,true);
+            refresh();return;
+        }
+        if(hardwareSession!=null&&overlayKind==null&&!model.cwLayout()&&"M+".equals(key)){
+            boolean subtract=model.shift();if(subtract)model.press("SHIFT");
+            hardwareSession.esMemoryAdjust(subtract?-1:1);
+            refresh();return;
+        }
         if(hardwareSession==null&&overlayKind==null&&"RCL".equals(key)){
             boolean store=model.shift();
             if(store)model.press("SHIFT");
@@ -1545,7 +1639,7 @@ public final class SwingLauncher {
             deviceMenus.functionsInsideDefinition(hardwareSession.androidFlow().editingF());refresh();return;
         }
         if(hardwareSession!=null&&overlayKind==null&&"FUNCTION".equals(key)&&model.cwLayout()&&
-                com.novacalc.app.math.CatalogModel.functionAllowed(model.mode())){
+                com.novacalc.app.math.CatalogModel.functionAllowed(model.mode())&&hardwareSession.functionKeyAvailable()){
             hardwareSession.prepareFunctionKey();
             deviceMenus.functions();refresh();return;
         }
@@ -1741,7 +1835,7 @@ public final class SwingLauncher {
             CommercialCalculator dj=new CommercialCalculator(CommercialCalculator.Model.DJ_120D);
             for(String k:new String[]{"1","2","+","3","="})dj.press(k);
             if(dj.value().doubleValue()!=15)throw new AssertionError("DJ source engine");
-            System.out.println("PASS: ArcMath Studio desktop v4.26.20 HF10 Stage 4A shared AST and commercial self-test");return;
+            System.out.println("PASS: ArcMath Studio desktop v4.26.22 HF10 Stage 4A shared AST and commercial self-test");return;
         }
         SwingUtilities.invokeLater(()->{
             SwingLauncher app=new SwingLauncher();

@@ -33,12 +33,13 @@ public final class MathIOEvaluator {
     private static Token operator(String text,int start,int end){return new Token(text,null,start,end);}
 
     public static Result calculate(MathIODocument doc,Expression.Angle angle,
-                                   Map<String,Complex> vars,Map<String,String> definitions){
+                                   Map<String,Complex> vars,Map<String,String> definitions){return calculate(doc,angle,vars,definitions,false);}
+    public static Result calculate(MathIODocument doc,Expression.Angle angle,Map<String,Complex> vars,Map<String,String> definitions,boolean realOnly){
         if(doc==null||angle==null)throw new IllegalArgumentException("MathIO document/angle missing");
         Map<String,Complex> state=vars==null?Collections.<String,Complex>emptyMap():vars;
         Map<String,String> functions=definitions==null?Collections.<String,String>emptyMap():definitions;
         try{
-            Complex value=new Evaluator(angle,state,functions).eval(doc.root());
+            Complex value=new Evaluator(angle,state,functions,realOnly).eval(doc.root());
             if(!value.finite())throw new ArithmeticException("Result outside supported range");
             return new Result(value,true);
         }catch(NotSupported unsupported){
@@ -49,12 +50,14 @@ public final class MathIOEvaluator {
                                Map<String,String> definitions){
         return calculate(doc,angle,vars,definitions).value;
     }
+    public static Complex evalReal(MathIODocument doc,Expression.Angle angle,Map<String,Complex> vars,Map<String,String> definitions){return calculate(doc,angle,vars,definitions,true).value;}
     /** Ordered, colon-separated calculations use one AST per statement.
      * The scanner only identifies top-level separators; it never evaluates
      * or rewrites arithmetic source. ANS is scoped to the statement chain.
      */
     public static Complex[] evalStatements(String source,Expression.Angle angle,
-                                           Map<String,Complex> vars,Map<String,String> definitions){
+                                           Map<String,Complex> vars,Map<String,String> definitions){return evalStatements(source,angle,vars,definitions,false);}
+    public static Complex[] evalStatements(String source,Expression.Angle angle,Map<String,Complex> vars,Map<String,String> definitions,boolean realOnly){
         if(source==null||source.trim().isEmpty())
             throw new IllegalArgumentException("Expression incomplete");
         if(source.length()>MathIODocument.MAX_SOURCE_UNITS)
@@ -63,7 +66,7 @@ public final class MathIOEvaluator {
         // MathIO owns a virtual closure without modifying the entered source.
         // Multi-statement input still requires balanced group separators.
         if(source.indexOf(':')<0)
-            return new Complex[]{eval(MathIODocument.parse(source),angle,vars,definitions)};
+            return new Complex[]{calculate(MathIODocument.parse(source),angle,vars,definitions,realOnly).value};
         Map<String,Complex> state=new java.util.HashMap<>();
         if(vars!=null)state.putAll(vars);
         ArrayList<Complex> values=new ArrayList<>();
@@ -75,7 +78,7 @@ public final class MathIOEvaluator {
             if(ch==':'&&depth==0){
                 String statement=source.substring(start,i).trim();
                 if(statement.isEmpty())throw new IllegalArgumentException("Empty statement");
-                Complex next=eval(MathIODocument.parse(statement),angle,state,definitions);
+                Complex next=calculate(MathIODocument.parse(statement),angle,state,definitions,realOnly).value;
                 values.add(next);
                 state.put("ans",next);
                 if(values.size()>20)throw new IllegalArgumentException("Maximum 20 statements");
@@ -90,16 +93,22 @@ public final class MathIOEvaluator {
         final Map<String,Complex> variables;
         final Map<String,String> definitions;
         final int recursion;
+        final boolean realOnly;
         final Map<String,MathIODocument> registered;
-        Evaluator(Expression.Angle angle,Map<String,Complex> vars,Map<String,String> definitions){
-            this(angle,vars,definitions,0,new java.util.HashMap<String,MathIODocument>());
+        Evaluator(Expression.Angle angle,Map<String,Complex> vars,Map<String,String> definitions,boolean realOnly){
+            this(angle,vars,definitions,0,new java.util.HashMap<String,MathIODocument>(),realOnly);
         }
         Evaluator(Expression.Angle angle,Map<String,Complex> vars,Map<String,String> definitions,
-                  int recursion,Map<String,MathIODocument> registered){
+                  int recursion,Map<String,MathIODocument> registered,boolean realOnly){
             this.angle=angle;variables=vars;this.definitions=definitions;
-            this.recursion=recursion;this.registered=registered;
+            this.recursion=recursion;this.registered=registered;this.realOnly=realOnly;
         }
-        Complex eval(MathIODocument.Node node){
+        private Complex checkedReal(Complex value,int position){
+            if(realOnly&&value.im!=0)throw new ExpressionFailureLocation.Math("Complex value not supported in this app",position);
+            return value;
+        }
+        Complex eval(MathIODocument.Node node){return checkedReal(evalUnchecked(node),node.start);}
+        private Complex evalUnchecked(MathIODocument.Node node){
             if(node.type==MathIODocument.Type.GROUP){
                 if(node.children.size()!=1)throw new NotSupported();
                 return eval(node.children.get(0));
@@ -171,11 +180,26 @@ public final class MathIOEvaluator {
                 }
                 Map<String,Complex> bound=new java.util.HashMap<>(variables);
                 bound.put("x",first);
-                try{return new Evaluator(angle,bound,definitions,recursion+1,registered).eval(definition.root());}
+                try{return new Evaluator(angle,bound,definitions,recursion+1,registered,realOnly).eval(definition.root());}
                 catch(ExpressionFailureLocation.Syntax e){throw new IllegalArgumentException(e.getMessage(),e);}
                 catch(ExpressionFailureLocation.Math e){throw new ArithmeticException(e.getMessage());}
             }
-            return Expression.evalCall(name,first,second,angle,variables,definitions);
+            Complex result=Expression.evalCall(name,first,second,angle,variables,definitions);
+            // Complex-based elementary routines can leave an imaginary
+            // floating-point residual even for a mathematically real result.
+            // Normalize only known real domains, not arbitrary small complex values.
+            if(realOnly&&second==null&&first.im==0){
+                double x=first.re;
+                boolean knownReal=switch(lower){
+                    case "asin","acos" -> Math.abs(x)<=1;
+                    case "atan","asinh" -> true;
+                    case "acosh" -> x>=1;
+                    case "atanh" -> Math.abs(x)<1;
+                    default -> false;
+                };
+                if(knownReal&&result.finite())result=Complex.real(result.re);
+            }
+            return result;
         }
         /** Numerical calculus runs the exact same AST expression at each
          * sampling point. Neither the expression nor its substituted values
@@ -212,7 +236,7 @@ public final class MathIOEvaluator {
         private double sample(MathIODocument.Node function,double x){
             Map<String,Complex> bound=new java.util.HashMap<>(variables);
             bound.put("x",Complex.real(x));
-            Complex result=new Evaluator(angle,bound,definitions,recursion,registered).eval(function);
+            Complex result=new Evaluator(angle,bound,definitions,recursion,registered,realOnly).eval(function);
             double realResult=real(result);
             if(!Double.isFinite(realResult))throw new ArithmeticException("Result outside supported range");
             return realResult;
@@ -224,6 +248,8 @@ public final class MathIOEvaluator {
             while(i<raw.length()){
                 char c=raw.charAt(i);
                 if(Character.isWhitespace(c)){i++;continue;}
+                if(EsScientificToken.isConstant(c)){out.add(atom(Complex.real(EsScientificToken.value(c)),base+i,base+i+1));i++;continue;}
+                if(EsScientificToken.isConversion(c)){out.add(operator(String.valueOf(c),base+i,base+i+1));i++;continue;}
                 if(Character.isDigit(c)||c=='.'){
                     int start=i;boolean dot=c=='.',digits=Character.isDigit(c);i++;
                     while(i<raw.length()&&(Character.isDigit(raw.charAt(i))||raw.charAt(i)=='.')){
@@ -245,7 +271,7 @@ public final class MathIOEvaluator {
                 }
                 if(c=='π'){out.add(atom(Complex.real(Math.PI),base+i,base+i+1));i++;continue;}
                 if(c=='('||c==')'||c==','||c==':'||c==';')throw new ExpressionFailureLocation.Syntax("Unexpected character: "+c,base+i);
-                if("+-−*/×÷^!%°∠".indexOf(c)>=0){out.add(operator(String.valueOf(c),base+i,base+i+1));i++;continue;}
+                if("+-−*/×÷^!%°∠ʳᵍ".indexOf(c)>=0){out.add(operator(String.valueOf(c),base+i,base+i+1));i++;continue;}
                 if(Character.isLetter(c)||c=='_'){
                     if(raw.regionMatches(true,i,"nPr",0,3)){
                         out.add(operator("npr",base+i,base+i+3));i+=3;continue;
@@ -254,7 +280,7 @@ public final class MathIOEvaluator {
                         out.add(operator("ncr",base+i,base+i+3));i+=3;continue;
                     }
                     int start=i++;
-                    while(i<raw.length()&&(Character.isLetterOrDigit(raw.charAt(i))||raw.charAt(i)=='_'))i++;
+                    while(i<raw.length()&&"ʳᵍ".indexOf(raw.charAt(i))<0&&(Character.isLetterOrDigit(raw.charAt(i))||raw.charAt(i)=='_'))i++;
                     String name=raw.substring(start,i).toLowerCase(Locale.ROOT);
                     Complex v=variables.get(name);
                     if(v==null)v=variables.get(name.toUpperCase(Locale.ROOT));
@@ -265,7 +291,7 @@ public final class MathIOEvaluator {
                         else if(name.equals("rand"))v=Complex.real(new java.util.Random().nextInt(1000)/1000.0);
                         else throw new ExpressionFailureLocation.Syntax("Unknown symbol: "+name,base+start);
                     }
-                    out.add(atom(v,base+start,base+i));continue;
+                    out.add(atom(checkedReal(v,base+start),base+start,base+i));continue;
                 }
                 throw new NotSupported();
             }
@@ -304,6 +330,7 @@ public final class MathIOEvaluator {
                 if(take("npr"))left=Expression.evalCall("npr",left,implicit(),angle,variables,definitions);
                 else if(take("ncr"))left=Expression.evalCall("ncr",left,implicit(),angle,variables,definitions);
                 else if(take("∠")){
+                    if(realOnly)throw new ExpressionFailureLocation.Math("Complex polar input not supported in this app",tokens.get(at-1).start);
                     double r=real(left),theta=real(implicit());
                     if(r<0)throw new IllegalArgumentException("Polar magnitude must be nonnegative");
                     double rad=angle==Expression.Angle.DEG?Math.toRadians(theta):
@@ -311,15 +338,32 @@ public final class MathIOEvaluator {
                     left=new Complex(r*Math.cos(rad),r*Math.sin(rad));
                 }else return left;
             }}
-            Complex implicit(){Complex left=unary();
-                while(at<tokens.size()&&tokens.get(at).atom())left=left.mul(unary());
+            Complex implicit(){Complex left=convertedUnary();
+                while(at<tokens.size()&&tokens.get(at).atom())left=left.mul(convertedUnary());
                 return left;
             }
+            // ES conversions have lower priority than signed/powered operands,
+            // but higher than multiplication/addition (Casio priority table).
+            Complex convertedUnary(){
+                Complex v;
+                if(at<tokens.size()&&!tokens.get(at).atom()&&tokens.get(at).symbol.length()==1&&
+                        EsScientificToken.isConversion(tokens.get(at).symbol.charAt(0))){
+                    v=checkedReal(variables.getOrDefault("ans",Complex.real(0)),tokens.get(at).start);
+                }else v=unary();
+                while(at<tokens.size()&&!tokens.get(at).atom()&&tokens.get(at).symbol.length()==1&&
+                        EsScientificToken.isConversion(tokens.get(at).symbol.charAt(0))){
+                    int code=EsScientificToken.code(tokens.get(at++).symbol.charAt(0));
+                    v=Complex.real(EsMetricConversions.convert(code,real(v)));
+                }
+                return v;
+            }
             Complex unary(){if(take("+"))return unary();if(take("-")||take("−"))return unary().neg();return power();}
-            Complex power(){Complex base=postfix();if(take("^"))return base.pow(unary());return base;}
+            Complex power(){Complex base=postfix();if(take("^")){int start=tokens.get(at-1).start;return checkedReal(base.pow(unary()),start);}return base;}
             Complex postfix(){Complex v=atomValue();for(;;){
                 if(take("!"))v=Expression.evalCall("fact",v,null,angle,variables,definitions);
                 else if(take("%"))v=v.scale(.01);
+                else if(take("ʳ"))v=Expression.evalCall("anglerad",v,null,angle,variables,definitions);
+                else if(take("ᵍ"))v=Expression.evalCall("anglegrad",v,null,angle,variables,definitions);
                 else if(take("°")){
                     // A single ° marks a degree-valued angle. Adjacent
                     // numerical components terminated by ° are DMS input:

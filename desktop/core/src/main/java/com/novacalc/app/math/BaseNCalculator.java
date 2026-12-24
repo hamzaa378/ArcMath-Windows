@@ -16,12 +16,13 @@ public final class BaseNCalculator {
     public BaseNMath.Base base(){return base;}
     public String indicator(){switch(base){case BIN:return "Bin";case OCT:return "Oct";case HEX:return "Hex";default:return "Dec";}}
     public String expression(){return input.toString();}
+    public BaseNMath.Base typingBase(){return result?base:operandBase();}
     public boolean showingResult(){return result;}
     public int value(){return ans;}
     public String answer(){return BaseNPhysical.pad(ans,base,cw);}
     public void clear(){input.setLength(0);result=true;ans=0;}
     public void clearEntry(){clear();}
-    public void backspace(){if(result){input.setLength(0);result=false;return;}if(input.length()>0)input.deleteCharAt(input.length()-1);}
+    public void backspace(){if(result){input.setLength(0);result=false;return;}if(input.length()>0){int n=input.length();if(!cw&&n>=2&&input.charAt(n-1)==':')input.delete(n-2,n);else input.deleteCharAt(n-1);}}
     public void choose(BaseNMath.Base next){
         if(next==null)throw new IllegalArgumentException("Number base required");
         if(result)BaseNPhysical.checked(ans,next,cw);
@@ -44,7 +45,7 @@ public final class BaseNCalculator {
             throw new IllegalArgumentException("Fractions and exponents are not supported in Base-N");
         // Mixed-base prefix operands use their own radix, not the active LCD base.
         // Example: binary 11 + h(10) must accept the hex digits within h(...).
-        BaseNMath.Base typingBase=operandBase();
+        BaseNMath.Base typingBase=typingBase();
         if(value.length()==1&&Character.digit(value.charAt(0),16)>=0&&
                 Character.digit(value.charAt(0),typingBase.radix)<0)
             throw new IllegalArgumentException("Digit "+value+" is not valid in "+typingBase);
@@ -66,6 +67,14 @@ public final class BaseNCalculator {
         java.util.ArrayDeque<BaseNMath.Base> scopes=new java.util.ArrayDeque<>();
         BaseNMath.Base current=base;
         String text=input.toString().toUpperCase(Locale.ROOT);
+        if(!cw){
+            int p=text.lastIndexOf(':');
+            if(p>0){
+                BaseNMath.Base prefix=switch(text.charAt(p-1)){case 'D'->BaseNMath.Base.DEC;case 'H'->BaseNMath.Base.HEX;case 'B'->BaseNMath.Base.BIN;case 'O'->BaseNMath.Base.OCT;default->base;};
+                boolean digits=true;for(int i=p+1;i<text.length();i++)if(Character.digit(text.charAt(i),prefix.radix)<0){digits=false;break;}
+                if(digits)return prefix;
+            }
+        }
         for(int i=0;i<text.length();i++){
             char ch=text.charAt(i);
             if(ch=='('){
@@ -81,11 +90,12 @@ public final class BaseNCalculator {
         }
         return current;
     }
-    public int execute(){
+    public int execute(){return execute(ans);}
+    public int execute(Integer rememberedAnswer){
         if(input.length()==0){result=true;return ans;}
         // Strict physical-calculator evaluation rather than the legacy extended
         // expression evaluator, which accepts non-Casio operators and wraparound.
-        ans=BaseNPhysical.evaluate(input.toString(),base,cw);
+        ans=BaseNPhysical.evaluate(input.toString(),base,cw,rememberedAnswer);
         result=true;
         return ans;
     }

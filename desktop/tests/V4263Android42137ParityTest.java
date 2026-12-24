@@ -88,9 +88,9 @@ public final class V4263Android42137ParityTest {
         check(session.touchTableHeader(1),"function header retains its direct edit workflow");
         DesktopModel menuModel=new DesktopModel();
         List<String> chosen=new ArrayList<>();DeviceMenuController menu=new DeviceMenuController(menuModel,chosen::add);
-        menu.esConversions();check(menu.isOpen()&&menu.view().entries.length==UnitConversions.NAMES.length,
+        menu.esConversions();check(menu.isOpen()&&menu.view().entries.length==1,
             "ES SHIFT+8 original conversion catalog entries");
-        menu.press("1");check(chosen.equals(List.of("ES_CONVERT:0")),"ES conversion dispatch command");
+        menu.press("0");menu.press("1");check(chosen.equals(List.of("ES_METRIC_CODE:1")),"ES conversion dispatch command");
         check(!menu.isOpen(),"conversion submenu closes after choosing token");
         System.out.println("PASS: "+n+" Android 4.21.37 Windows source, unit conversion, Table and cross-profile persistence assertions");
     }

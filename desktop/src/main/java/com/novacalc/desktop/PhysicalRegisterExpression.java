@@ -1,6 +1,7 @@
 package com.novacalc.desktop;
 
 import com.novacalc.app.math.MatrixMath;
+import com.novacalc.app.math.EsScientificToken;
 import com.novacalc.app.math.VectorMath;
 import java.util.Map;
 import java.util.function.ToDoubleFunction;
@@ -53,12 +54,21 @@ final class PhysicalRegisterExpression {
         Object v=implicit();for(;;){if(take("·"))v=combine(v,implicit(),'·');else if(cw&&take("×"))v=combine(v,implicit(),'×');else return v;}
     }
     private Object implicit(){
-        Object v=unary();
+        Object v=converted();
         for(;;){space();if(pos>=text.length())return v;
             char c=text.charAt(pos);
-            if(c=='('||c=='π'||Character.isLetter(c)||Character.isDigit(c)||c=='.')v=combine(v,unary(),'*');
+            if(c=='('||c=='π'||Character.isLetter(c)||Character.isDigit(c)||c=='.'||EsScientificToken.isConstant(c))v=combine(v,converted(),'*');
             else return v;
         }
+    }
+    private Object converted(){
+        Object v=unary();
+        while(pos<text.length()&&EsScientificToken.isConversion(text.charAt(pos))){
+            if(!(v instanceof Number))throw new IllegalArgumentException("Dimension ERROR");
+            char t=text.charAt(pos++);
+            v=scalar.applyAsDouble(Double.toString(((Number)v).doubleValue())+t);
+        }
+        return v;
     }
     private Object unary(){
         if(++depth>48)throw new IllegalArgumentException("Expression nested too deeply");
@@ -70,9 +80,14 @@ final class PhysicalRegisterExpression {
                 int power;
                 if(take("-1"))power=-1;else if(take("2"))power=2;else if(take("3"))power=3;
                 else throw new IllegalArgumentException("Syntax ERROR");
-                if(v instanceof double[][])return power==-1?MatrixMath.inverse((double[][])v):MatrixMath.power((double[][])v,power);
-                if(v instanceof Number)return Math.pow(((Number)v).doubleValue(),power);
-                throw new IllegalArgumentException("Dimension ERROR");
+                if(v instanceof double[][])v=power==-1?MatrixMath.inverse((double[][])v):MatrixMath.power((double[][])v,power);
+                else if(v instanceof Number)v=Math.pow(((Number)v).doubleValue(),power);
+                else throw new IllegalArgumentException("Dimension ERROR");
+            }
+            while(pos<text.length()&&"°ʳᵍ!".indexOf(text.charAt(pos))>=0){
+                if(!(v instanceof Number))throw new IllegalArgumentException("Dimension ERROR");
+                char t=text.charAt(pos++);
+                v=scalar.applyAsDouble(Double.toString(((Number)v).doubleValue())+t);
             }
             return v;
         }finally{depth--;}
@@ -130,6 +145,7 @@ final class PhysicalRegisterExpression {
         space();int start=pos;
         if(take("ans")||take("Ans"))return scalar.applyAsDouble("ans");
         if(take("π"))return Math.PI;
+        if(pos<text.length()&&EsScientificToken.isConstant(text.charAt(pos)))return EsScientificToken.value(text.charAt(pos++));
         if(pos<text.length()&&"abcdefxymABCDEFXYM".indexOf(text.charAt(pos))>=0){pos++;return scalar.applyAsDouble(text.substring(start,pos));}
         while(pos<text.length()&&("0123456789.".indexOf(text.charAt(pos))>=0))pos++;
         if(pos==start)throw new IllegalArgumentException("Syntax ERROR");

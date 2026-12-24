@@ -1,4 +1,6 @@
 package com.novacalc.desktop;
+import com.novacalc.app.math.EsScientificToken;
+import com.novacalc.app.math.DisplayFormat;
 
 import com.novacalc.app.math.CwCoefficientScreen;
 import com.novacalc.app.math.CwLcdIndicators;
@@ -149,7 +151,7 @@ public final class PhysicalFacePanel extends JPanel {
                         return;
                     }
                     if(overlayTitle!=null&&!homeInfo){
-                        int at=physicalCW()?CwLcdPolicy.rowAt((int)mx,(int)my,overlaySelection,overlayItems.length):LcdTouchMap.menuRow((int)my,overlaySelection,overlayItems.length,false);
+                        int at=physicalCW()?CwLcdPolicy.rowAt((int)mx,(int)my,overlaySelection,overlayItems.length):esPhysicalOverlay()?esNumberedAt(overlayTitle,overlayItems.length,(int)mx,(int)my):LcdTouchMap.menuRow((int)my,overlaySelection,overlayItems.length,false);
                         if(at>=0){action.accept("LCD_MENU_PICK:"+at);return;}
                         // A header/footer tap must not execute a highlighted entry.
                         return;
@@ -165,10 +167,10 @@ public final class PhysicalFacePanel extends JPanel {
                             return;
                         }
                         if(hardwareView.menu){
-                            int at=physicalCW()?CwLcdPolicy.rowAt((int)mx,(int)my,hardwareView.selected,hardwareView.lines.length):
+                            int at=physicalCW()?(cwDimension(hardwareView.title)?cwDimensionRow((int)mx,(int)my,hardwareView.lines.length):CwLcdPolicy.rowAt((int)mx,(int)my,hardwareView.selected,hardwareView.lines.length)):
                                 isEsStatisticsMenu(hardwareView)?LcdTouchMap.esStatisticsMenuRow((int)mx,(int)my,hardwareView.lines.length):
                                     esRegisterMenu(hardwareView)?esRegisterMenuAt(hardwareView,(int)mx,(int)my):
-                                    LcdTouchMap.menuRow((int)my,hardwareView.selected,hardwareView.lines.length,true);
+                                    !model.enhanced()?esNumberedAt(hardwareView.title,hardwareView.lines.length,(int)mx,(int)my):LcdTouchMap.menuRow((int)my,hardwareView.selected,hardwareView.lines.length,true);
                             if(at>=0){action.accept("LCD_MENU_PICK:"+at);return;}
                             return;
                         }
@@ -406,7 +408,7 @@ public final class PhysicalFacePanel extends JPanel {
         int size=Math.max(9,(int)(fontSize*typeScale));
         Font f=new Font(Font.MONOSPACED,Font.PLAIN,size);
         g.setFont(f);g.setColor(ink);FontMetrics fm=g.getFontMetrics();
-        String render=value;
+        String render=EsScientificToken.display(value);
         if(fm.stringWidth(render)>maxWidth){
             // The full text remains in the model/result inspector; use a visible
             // overflow glyph rather than displaying a misleading exact-looking value.
@@ -424,6 +426,7 @@ public final class PhysicalFacePanel extends JPanel {
      * pre-paged line to the viewport, including at enlarged type scale. */
     private void numericLine(Graphics2D g,String value,int x,int baseline,int maxWidth,int fontSize,boolean right){
         if(value==null||value.isEmpty())return;
+        value=EsScientificToken.display(value);
         Font f=new Font(Font.MONOSPACED,Font.PLAIN,1).deriveFont(Math.max(9f,fontSize*typeScale));
         float width=g.getFontMetrics(f).stringWidth(value);
         if(width>maxWidth)f=f.deriveFont(f.getSize2D()*maxWidth/(width+2f));
@@ -471,15 +474,16 @@ public final class PhysicalFacePanel extends JPanel {
         g.setPaint(new GradientPaint(30,78,studioSkin?new Color(205,219,193):cw?new Color(225,231,220):new Color(205,220,196),
                    390,255,studioSkin?StudioTheme.LCD:cw?LCD_CW:LCD_ES));
         g.fillRoundRect(28,78,364,178,3,3);
-        if(physicalCW()&&model.cwContrast()!=4){
+        if(!model.enhanced()&&model.cwContrast()!=4){
             int offset=model.cwContrast()-4;
             var glow=g.create();
             glow.setColor(offset>0?new Color(13,33,22,offset*17):new Color(255,255,250,-offset*20));
             glow.fillRoundRect(28,78,364,178,3,3);glow.dispose();
         }
         stroke(g,new Color(126,147,136),.8f);g.drawRoundRect(29,79,362,176,3,3);
-        g.setClip(31,80,357,174);
-        if(!model.isPowered()){g.setClip(null);return;}
+        java.awt.Shape previousClip=g.getClip();
+        g.clipRect(31,80,357,174);
+        if(!model.isPowered()){g.setClip(previousClip);return;}
         String status= model.shift()?"S ":"";
         if(model.alpha())status+="A ";
         if(cw){
@@ -491,35 +495,42 @@ public final class PhysicalFacePanel extends JPanel {
         }else {
             String mode=model.mode();
             boolean linear=java.util.Set.of("STAT","BASE-N","MATRIX","VECTOR").contains(mode);
-            status+=(model.naturalInput()&&!linear?"Math  ":"")+model.angle()+"  "+(mode.equals("MATRIX")?"MAT":mode.equals("VECTOR")?"VCT":mode);
+            status+=(model.variable("m").abs()!=0?"M  ":"")+(model.naturalInput()&&!linear?"Math  ":"")+
+                switch(model.angle()){case DEG->"D";case RAD->"R";case GRAD->"G";};
+            if(model.format().mode()==DisplayFormat.Mode.FIX)status+="  FIX";
+            if(model.format().mode()==DisplayFormat.Mode.SCI)status+="  SCI";
+            status+=switch(mode){case "MATRIX"->"  MAT";case "VECTOR"->"  VCT";case "STAT","CMPLX"->"  "+mode;default->"";};
             if(model.replayPrevious())status+="  ▲";if(model.replayNext())status+="  ▼";
         }
         lcdText(g,status,37,100,342,13,false);
         stroke(g,new Color(133,151,139),.65f);g.drawLine(36,106,383,106);
-        if(graphPreview!=null){drawGraphPreview(g);g.setClip(null);return;}
-        if(circleRadians!=null){drawCirclePreview(g);g.setClip(null);return;}
-        if(overlayTitle!=null){if(homeGrid)drawHomeGrid(g);else if(esModeGrid)drawEsModeGrid(g);else if(homeInfo)drawHomeInfo(g);else drawOverlay(g);g.setClip(null);return;}
-        if(hardwareView!=null){drawHardwareView(g);g.setClip(null);return;}
-        if(workspaceTitle!=null){drawWorkspacePreview(g);g.setClip(null);return;}
-        if(physicalCW()&&model.errorState()!=null){drawCwError(g,model.errorState().label());g.setClip(null);return;}
+        if(graphPreview!=null){drawGraphPreview(g);g.setClip(previousClip);return;}
+        if(circleRadians!=null){drawCirclePreview(g);g.setClip(previousClip);return;}
+        if(overlayTitle!=null){if(homeGrid)drawHomeGrid(g);else if(esModeGrid)drawEsModeGrid(g);else if(homeInfo)drawHomeInfo(g);else drawOverlay(g);g.setClip(previousClip);return;}
+        if(hardwareView!=null){drawHardwareView(g);g.setClip(previousClip);return;}
+        if(workspaceTitle!=null){drawWorkspacePreview(g);g.setClip(previousClip);return;}
+        if(!model.enhanced()&&model.errorState()!=null){if(physicalCW())drawCwError(g,model.errorState().label());else drawEsError(g,model.errorState().label());g.setClip(previousClip);return;}
         if(physicalCW()&&!model.naturalInput()&&
                 java.util.Set.of("Calculate","Complex").contains(model.mode())){
-            drawLinearCalculation(g);g.setClip(null);return;
+            drawLinearCalculation(g);g.setClip(previousClip);return;
         }
         String expr=model.lcdInput();
         if(!model.enhanced())expr=expr.replace("*","×").replace("/","÷");
         if(expr.isEmpty()&&!model.showingResult()){
             if(physicalCW())blankCwCaret(g,42,119);
-            else{lcdText(g,model.mode(),42,137,320,16,false);lcdText(g,"_",42,172,320,19,false);}
+            else{lcdText(g,"▏",42,133,320,19,false);}
         }else{
             int max=Math.max(8,(int)(335.0/(12.0*typeScale)));
             int count=expr.codePointCount(0,expr.length());
             String visible=expr;
             if(count>max){visible="◀"+expr.substring(expr.offsetByCodePoints(0,count-max+1));}
-            boolean structured=!model.enhanced()&&model.naturalInput()&&model.lcdInput().equals(model.input())&&drawNaturalInput(g);
-            if(!structured)lcdText(g,visible,40,145,339,19,false);
+            boolean structured=!model.enhanced()&&model.naturalInput()&&(model.lcdInput().equals(model.input())||EsScientificToken.contains(model.input()))&&drawNaturalInput(g);
+            if(!structured){
+                if(!model.cwLayout()&&!model.enhanced()&&!model.showingResult())drawLinearDraft(g,134,19);
+                else lcdText(g,visible,40,145,339,19,false);
+            }
             if(!model.showingResult()){
-                if(!structured)lcdText(g,"▏",50,177,330,17,false);
+                if(!structured&&model.cwLayout())lcdText(g,"▏",50,177,330,17,false);
             }else if(!drawNaturalResult(g,model.fullResult())){
                 if(physicalCW()){
                     LcdTextViewport.Page page=model.cwResultPage();
@@ -529,7 +540,7 @@ public final class PhysicalFacePanel extends JPanel {
                 }else{
                     LcdTextViewport.Page page=model.page(20,2);
                     if(studioSkin){
-                        if(page.lines[1].isEmpty())numericLine(g,page.lines[0],374,226,334,26,true);
+                        if(page.lines[1].isEmpty())numericLine(g,lcdNumber(page.lines[0]),374,226,334,26,true);
                         else{numericLine(g,page.lines[0],374,191,334,21,true);numericLine(g,page.lines[1],374,224,334,21,true);}
                     }else{
                         lcdText(g,page.lines[0],38,187,346,21,false);
@@ -539,11 +550,11 @@ public final class PhysicalFacePanel extends JPanel {
                 }
             }
         }
-        if(!physicalCW()&&!model.status().isEmpty()){
+        if(!physicalCW()&&model.enhanced()&&!model.status().isEmpty()){
             // Keep the mode hint at the bottom, independent of permanent LCD flags.
             lcdText(g,model.mode(),377,243,135,11,true);
         }
-        g.setClip(null);
+        g.setClip(previousClip);
     }
 
     int linearRowCapacity(){return model.smallLineFont()?6:4;}
@@ -571,7 +582,7 @@ public final class PhysicalFacePanel extends JPanel {
         }else drawLinearDraft(g,bottom,size);
     }
     private void drawLinearDraft(Graphics2D g,int baseline,int size){
-        String raw=model.lcdInput();
+        String raw=EsScientificToken.contains(model.input())?model.input():model.lcdInput();
         int at=Math.max(0,Math.min(raw.length(),model.cursor()));
         if(at>0&&at<raw.length()&&Character.isLowSurrogate(raw.charAt(at)))at--;
         int budget=Math.max(8,(int)(333/(size*.65f*typeScale))-3);
@@ -580,6 +591,11 @@ public final class PhysicalFacePanel extends JPanel {
         int end=raw.offsetByCodePoints(start,Math.min(budget,raw.codePointCount(start,raw.length())));
         numericLine(g,(start>0?"◀":"")+lcdExpression(raw.substring(start,at))+"│"+
             lcdExpression(raw.substring(at,end))+(end<raw.length()?"▶":""),40,baseline,333,size,false);
+    }
+    private void drawEsError(Graphics2D g,String label){
+        lcdText(g,label,40,138,334,22,false);
+        lcdText(g,"[AC] :Cancel",42,204,332,19,false);
+        lcdText(g,"[◀][▶]:Goto",42,232,332,19,false);
     }
     private void drawCwError(Graphics2D g,String label){
         lcdText(g,label,40,133,334,22,false);
@@ -627,7 +643,7 @@ public final class PhysicalFacePanel extends JPanel {
             int mw=g.getFontMetrics(main).stringWidth(mantissa),ew=g.getFontMetrics(small).stringWidth(exponent);
             if(mw+ew<=334){g.setFont(main);g.setColor(INK);g.drawString(mantissa,374-mw-ew,231);g.setFont(small);g.drawString(exponent,374-ew,214);return true;}
         }
-        if(!model.naturalOutput()||value==null||value.length()>45||
+        if(!model.naturalOutput()||model.linearOutput()||value==null||value.length()>45||
             value.startsWith("ERROR")||value.indexOf('\n')>=0)return false;
         if(value.matches("[−-]?[0-9]+(?: [0-9]+)?/[0-9]+")){
             int slash=value.indexOf('/'),space=value.lastIndexOf(' ',slash);
@@ -692,6 +708,7 @@ public final class PhysicalFacePanel extends JPanel {
         if(v.grid!=null){drawAndroidStyleGrid(g,v);return;}
         if(v.menu){drawAndroidStyleMenu(g,v);return;}
         if(v.statisticsResults){drawAndroidStyleStatsResults(g,v);return;}
+        if(!model.cwLayout()&&!model.enhanced()&&java.util.Set.of("CALC","ES • SOLVE","CALC • RESULT","SOLVE • RESULT","Can't Solve").contains(v.title)){drawEsScalarPrompt(g,v);return;}
         if(!model.enhanced()&&v.title.equals("STAT • Calculation")){drawStatisticsCalc(g,v);return;}
         if(!model.enhanced()&&v.resultPage){drawModeAnswer(g,v);return;}
         if(physicalCW()&&v.selected>=0&&v.lines.length>1&&v.lines[v.lines.length-1].replace("[","").replace("]","").equals("Execute")){
@@ -732,7 +749,7 @@ public final class PhysicalFacePanel extends JPanel {
         }
         if(v.title.startsWith("BASE-N • ")&&!v.menu&&v.lines.length==2){
             lcdText(g,v.title,38,122,342,13,false);
-            lcdText(g,v.lines[0],40,164,340,20,false);
+            lcdText(g,v.lines[0].replace("D:","d").replace("H:","h").replace("B:","b").replace("O:","o"),40,164,340,20,false);
             lcdText(g,v.lines[1],379,222,340,24,true);
             return;
         }
@@ -777,7 +794,7 @@ public final class PhysicalFacePanel extends JPanel {
         }catch(NumberFormatException e){return value;}
     }
     private static String lcdExpression(String value){
-        return value.replace("meanX","x̄").replace("meanY","ȳ").replace("sumX2Y","Σx²y")
+        return EsScientificToken.display(value).replace("meanX","x̄").replace("meanY","ȳ").replace("sumX2Y","Σx²y")
             .replace("sumXY","Σxy").replace("sumX2","Σx²").replace("sumX3","Σx³").replace("sumX4","Σx⁴")
             .replace("sumX","Σx").replace("sumY2","Σy²").replace("sumY","Σy")
             .replace("sigma2X","σ²x").replace("sigma2Y","σ²y").replace("sigmaX","σx").replace("sigmaY","σy")
@@ -1124,6 +1141,11 @@ public final class PhysicalFacePanel extends JPanel {
         }
         if(!physicalCW())lcdText(g,"EXE next / solve  ▲▼◀▶ coefficient",43,249,338,10,false);
     }
+    private static boolean cwDimension(String title){return title.contains("MATRIX SIZE?")||title.contains("Dimension?");}
+    private static int cwDimensionRow(int x,int y,int count){
+        if(x<38||x>=380||y<132||y>=246)return -1;
+        int at=(y-132)/36;return at<count?at:-1;
+    }
     private void drawCwMenu(Graphics2D g,String title,String[] items,int selected,boolean[] children){
         // Titles are retained only for parameter/setup screens. Ordinary CW
         // category menus use the available LCD area for four readable rows.
@@ -1133,7 +1155,7 @@ public final class PhysicalFacePanel extends JPanel {
         int first=CwLcdPolicy.firstRow(selected,items.length);
         int n=Math.min(CwLcdPolicy.MENU_ROWS,items.length);
         for(int row=0;row<n;row++){
-            int at=first+row,top=CwLcdPolicy.MENU_TOP+row*CwLcdPolicy.MENU_STEP;
+            int at=first+row,top=dimension?132+row*36:CwLcdPolicy.MENU_TOP+row*CwLcdPolicy.MENU_STEP;
             boolean on=at==selected;Color ink=on?WHITE:INK;
             if(on)fill(g,new Color(49,66,55),CwLcdPolicy.MENU_LEFT,top,CwLcdPolicy.MENU_RIGHT-CwLcdPolicy.MENU_LEFT,CwLcdPolicy.MENU_STEP,0);
             String label=items[at];
@@ -1172,9 +1194,9 @@ public final class PhysicalFacePanel extends JPanel {
         return v.title.contains("SIZE")||v.title.contains("SELECT")||v.title.equals("Dim")||v.title.equals("Data");
     }
     private int esRegisterMenuAt(HardwareModeSession.View v,int x,int y){
-        int start=registerPickTitle(v)?132:109,step=v.lines.length>8?23:30;
+        int start=registerPickTitle(v)?132:109,step=30,cols=v.lines.length==9?3:2;
         if(x<38||x>=380||y<start)return -1;
-        int i=2*((y-start)/step)+(x>=210?1:0);
+        int i=cols*((y-start)/step)+Math.min(cols-1,(x-38)*cols/342);
         return i<v.lines.length?i:-1;
     }
     private void drawEsRegisterMenu(Graphics2D g,HardwareModeSession.View v){
@@ -1183,18 +1205,19 @@ public final class PhysicalFacePanel extends JPanel {
             String title=v.title.contains("SIZE")?"Dimension?":model.mode().equals("MATRIX")?"Matrix?":"Vector?";
             lcdText(g,title,40,123,334,18,false);
         }
-        int step=v.lines.length>8?23:30;
+        int step=30,cols=v.lines.length==9?3:2;
         for(int i=0;i<v.lines.length;i++){
             String item=v.lines[i].replace(" dimensions","");
             if(v.title.contains("SELECT"))item=item.split(" ")[0];
-            lcdText(g,(i+1)+":"+item,i%2==0?40:211,
-                (heading?149:127)+step*(i/2),164,18,false);
+            lcdText(g,(i+1)+":"+item,40+(i%cols)*(342/cols),
+                (heading?149:127)+step*(i/cols),342/cols-5,18,false);
         }
     }
     private void drawAndroidStyleMenu(Graphics2D g,HardwareModeSession.View view){
         if(isEsStatisticsMenu(view)){drawEsStatisticsMenu(g,view);return;}
         if(esRegisterMenu(view)){drawEsRegisterMenu(g,view);return;}
         if(physicalCW()){drawCwMenu(g,view.title,view.lines,view.selected,view.menuChildren);return;}
+        if(!model.enhanced()){drawEsNumbered(g,view.title,view.lines);return;}
         lcdText(g,view.title,37,122,344,14,false);
         // Share the exact viewport with LCD hit-testing. Selected rows are
         // reverse-video, so arrow movement is visible without a mouse.
@@ -1395,17 +1418,77 @@ public final class PhysicalFacePanel extends JPanel {
             default:throw new IllegalArgumentException("HOME icon index: "+index);
         }
     }
+    private boolean esPhysicalOverlay(){
+        return !model.cwLayout()&&!model.enhanced()&&(overlayTitle.startsWith("ES • ")||overlayTitle.equals("CMPLX")||overlayTitle.startsWith("STO •")||overlayTitle.startsWith("RCL •"));
+    }
+    private static boolean esEqn(String title){return title.equals("EQN • TYPE");}
+    private static int esColumns(String title){return esEqn(title)?1:2;}
+    private static int esNumberedAt(String title,int count,int x,int y){
+        if(x<38||x>=380||y<109||y>=249||title.startsWith("STO •")||title.startsWith("RCL •")||title.startsWith("ES • CLR ")||title.equals("ES • FIX")||title.equals("ES • SCI")||title.equals("ES • CONST")||title.equals("ES • CONV")||title.equals("ES • CONTRAST"))return -1;
+        int cols=esColumns(title),at=(y-109)/31*cols+(cols==2&&x>=210?1:0);
+        return at<count?at:-1;
+    }
+    private void drawEsNumbered(Graphics2D g,String title,String[] entries){
+        if(title.startsWith("STO •")||title.startsWith("RCL •")){
+            lcdText(g,title.startsWith("STO")?"STO":"RCL",41,133,330,20,false);
+            numericLine(g,lcdExpression(model.lcdInput()),41,178,334,18,false);return;
+        }
+        if(title.startsWith("ES • CLR ")){
+            lcdText(g,title.substring(9)+"?",41,135,334,19,false);
+            lcdText(g,"[=] : Yes",41,183,334,19,false);lcdText(g,"[AC] : Cancel",41,225,334,19,false);return;
+        }
+        if(title.equals("ES • CONST")||title.equals("ES • CONV")){
+            lcdText(g,title.substring(5)+" 01~40?",41,133,330,20,false);
+            numericLine(g,entries[0]+"▏",42,184,330,21,false);return;
+        }
+        if(title.equals("ES • FIX")||title.equals("ES • SCI")){
+            lcdText(g,title.substring(5).equals("FIX")?"Fix 0~9?":"Sci 0~9?",41,133,330,20,false);return;
+        }
+        int cols=esColumns(title);
+        for(int i=0;i<entries.length&&i<8;i++){
+            int x=cols==1?42:i%2==0?42:213,y=133+31*(i/cols);
+            lcdText(g,(i+1)+":"+entries[i],x,y,cols==1?333:163,19,false);
+        }
+        if(title.equals("ES • SHIFT MODE SETUP")||title.equals("ES • BASE"))lcdText(g,"▼",375,113,19,12,true);
+        if(title.equals("ES • SETUP PAGE 2")||title.equals("ES • BASE PREFIX"))lcdText(g,"▲",375,113,19,12,true);
+    }
+    private void drawEsScalarPrompt(Graphics2D g,HardwareModeSession.View v){
+        if(v.title.equals("Can't Solve")){
+            lcdText(g,"Continue: [=]",42,145,334,19,false);lcdText(g,"Cancel: [AC]",42,196,334,18,false);return;
+        }
+        if(v.title.endsWith("RESULT")){
+            numericLine(g,lcdExpression(v.lines[0]),40,135,334,18,false);
+            if(v.title.equals("SOLVE • RESULT")){
+                for(int i=1;i<v.lines.length;i++){
+                    int cut=v.lines[i].indexOf(" = ");
+                    if(cut>=0){lcdText(g,v.lines[i].substring(0,cut)+"=",42,181+43*(i-1),95,19,false);numericLine(g,lcdNumber(v.lines[i].substring(cut+3)),374,181+43*(i-1),225,22,true);}
+                }
+            }else numericLine(g,lcdNumber(v.lines[1]),374,231,334,24,true);
+        }else{
+            int cut=v.lines[1].indexOf(" = ");
+            if(cut>=0){
+                String prompt=v.lines[1].substring(0,cut);
+                // The published ES screen presents only the variable prompt
+                // at the upper-left and saved/current value at lower-right.
+                String caption=prompt.startsWith("Solve for ")||prompt.equals("Expression")||prompt.equals("Execute")?prompt:prompt+"?";
+                lcdText(g,caption,41,137,334,22,false);
+                numericLine(g,lcdExpression(v.lines[1].substring(cut+3)),374,232,333,23,true);
+            }
+        }
+        if(v.footer.startsWith("ERROR"))lcdText(g,v.footer,375,249,334,11,true);
+    }
     private void drawOverlay(Graphics2D g){
-        if(physicalCW()&&"CW • Contrast".equals(overlayTitle)){
+        if((physicalCW()&&"CW • Contrast".equals(overlayTitle))||"ES • CONTRAST".equals(overlayTitle)){
             lcdText(g,"Contrast",40,136,337,22,false);
             lcdText(g,"LIGHT    ◀   ▶    DARK",54,175,323,15,false);
             for(int i=0;i<=8;i++){
                 int x=56+i*36;stroke(g,INK,1);g.drawRect(x,193,26,19);
                 if(i==model.cwContrast())fill(g,INK,x+3,196,21,14,1);
             }
-            lcdText(g,"OK / BACK",42,241,332,14,false);return;
+            if(physicalCW())lcdText(g,"OK / BACK",42,241,332,14,false);return;
         }
         if(physicalCW()){drawCwMenu(g,overlayTitle,overlayItems,overlaySelection,overlayChildren);return;}
+        if(esPhysicalOverlay()){drawEsNumbered(g,overlayTitle,overlayItems);return;}
         lcdText(g,overlayTitle,38,126,337,16,false);
         int visible=Math.min(6,overlayItems.length),start=0;
         if(overlaySelection>=visible)start=Math.min(overlaySelection-visible+1,overlayItems.length-visible);

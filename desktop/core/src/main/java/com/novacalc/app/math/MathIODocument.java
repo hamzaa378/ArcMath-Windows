@@ -197,14 +197,14 @@ public final class MathIODocument {
                 }
             }
             char ch=text.charAt(at);
-            if("+-−×÷*/^=:%;!".indexOf(ch)>=0&&!exponentSign(text,at,from)){
+            if("+-−×÷*/^=:%;!ʳᵍ".indexOf(ch)>=0&&!exponentSign(text,at,from)){
                 out.add(new Node(Type.OPERATOR,null,at,at+1,String.valueOf(ch),null,Collections.emptyList()));
                 at++;continue;
             }
             int end=at+1;
             while(end<until){
                 char next=text.charAt(end);
-                if(next=='('||("+-−×÷*/^=:%;!".indexOf(next)>=0&&!exponentSign(text,end,from)))break;
+                if(next=='('||("+-−×÷*/^=:%;!ʳᵍ".indexOf(next)>=0&&!exponentSign(text,end,from)))break;
                 end++;
             }
             out.add(new Node(Type.TEXT,null,at,end,text.substring(at,end),null,Collections.emptyList()));

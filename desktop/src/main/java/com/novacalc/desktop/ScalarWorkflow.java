@@ -16,7 +16,7 @@ final class ScalarWorkflow {
     private int field,caret,statementIndex;
     private boolean replaceInitial=true,editingExpression,executeSelected;
     private double currentIteration=Double.NaN;
-    private int cantSolveChoice;
+    
     ScalarWorkflow(DesktopModel model,boolean solve){
         this.model=model;this.solve=solve;expression=model.input();
         if(expression.isBlank()){editingExpression=true;replaceInitial=false;}
@@ -70,8 +70,10 @@ final class ScalarWorkflow {
             if(execute||(!solve&&"CALC".equals(key))){if(!solve&&statementIndex<statements.size())runNext();else{screen=Screen.ENTRY;prepare();}}return;
         }
         if(screen==Screen.CANT_SOLVE){
-            if("UP".equals(key)||"DOWN".equals(key))cantSolveChoice=1-cantSolveChoice;
-            if(execute){if(cantSolveChoice==0&&Double.isFinite(currentIteration))runSolve(currentIteration);else{screen=Screen.ENTRY;prepare();}}return;
+            // Original ES PLUS shows a direct "=" continuation / AC
+            // cancel prompt, not an arrow-selected hidden menu.
+            if(execute&&Double.isFinite(currentIteration))runSolve(currentIteration);
+            return;
         }
         if(screen!=Screen.ENTRY)return;
         if("SHIFT".equals(key)||"ALPHA".equals(key)){model.press(key);return;}
@@ -84,16 +86,13 @@ final class ScalarWorkflow {
             case "RIGHT":caret=Math.min(draft.length(),caret+1);replaceInitial=false;return;
             case "DEL":if(caret>0){draft=draft.substring(0,caret-1)+draft.substring(caret);caret--;}replaceInitial=false;return;
             case "UP":if(!editingExpression&&field>0){storeDraft();field--;loadPrompt();}return;
-            case "DOWN":if(!editingExpression&&field+1<prompts.size()){storeDraft();field++;loadPrompt();}else if(solve)executeSelected=true;return;
+            case "DOWN":if(!editingExpression&&field+1<prompts.size()){storeDraft();field++;loadPrompt();}return;
             default:break;
         }
         if(execute){
             if(editingExpression){expression=draft;prepare();return;}
             if(!prompts.isEmpty())storeDraft();
             if(field+1<prompts.size()){field++;loadPrompt();return;}
-            // Preserve the inherited SOLVE confirmation screen in this batch;
-            // exact single-key transition remains a physical UI follow-up.
-            if(solve&&!executeSelected){executeSelected=true;return;}
             if(solve)runSolve(Double.NaN);else runNext();return;
         }
         String token=token(key);if(token!=null)insert(token);
@@ -112,7 +111,7 @@ final class ScalarWorkflow {
             default:return key.length()==1&&"0123456789.-+*/^(),:xyABCDEFabcdefmM".contains(key)?key:null;
         }
     }
-    private Complex evaluate(String source){return Expression.eval(PhysicalScalarExpression.normalize(source),model.angle(),pending,model.activeFunctionDefinitions());}
+    private Complex evaluate(String source){return !model.enhanced()&&"COMP".equals(model.mode())?Expression.evalReal(PhysicalScalarExpression.normalize(source),model.angle(),pending,model.activeFunctionDefinitions()):Expression.eval(PhysicalScalarExpression.normalize(source),model.angle(),pending,model.activeFunctionDefinitions());}
     private void storeDraft(){
         if(replaceInitial)return; // untouched displayed value must not be rounded back into memory
         Complex c=evaluate(draft);if(!c.finite()||(solve&&Math.abs(c.im)>1e-10))throw new IllegalArgumentException("Finite real value required");
@@ -136,7 +135,7 @@ final class ScalarWorkflow {
         String solverTarget=target;
         if(target.equals("m")){source=source.replaceAll("(?i)(?<![a-z_])m(?![a-z_0-9])","z");solverTarget="z";}
         EquationSolver.Result answer=EquationSolver.solve(source,solverTarget,initial,model.angle(),pending,100);
-        if(!answer.converged){currentIteration=answer.root;cantSolveChoice=0;screen=Screen.CANT_SOLVE;return;}
+        if(!answer.converged){currentIteration=answer.root;screen=Screen.CANT_SOLVE;return;}
         commitPrompts();currentIteration=Double.NaN;model.storeVariable(target,Complex.real(answer.root));model.acceptModeScalar(answer.root);
         result=target.toUpperCase(Locale.ROOT)+" = "+model.format().format(answer.root)+"\nL-R = "+model.format().format(answer.residual);screen=Screen.RESULT;
     }
@@ -144,9 +143,11 @@ final class ScalarWorkflow {
         String title=solve?"ES • SOLVE":"CALC",footer="EXE confirm   AC exit";String[] lines;int selected=-1;
         switch(screen){
             case ENTRY:
-                lines=new String[]{expression,label()+" = "+draft.substring(0,caret)+"▏"+draft.substring(caret),solve&&executeSelected?"Execute":""};selected=solve&&executeSelected?2:1;break;
-            case CANT_SOLVE:title="Can't Solve";lines=new String[]{"Continue","Exit"};selected=cantSolveChoice;break;
-            case RESULT:title=solve?"SOLVE • RESULT":"CALC • RESULT";lines=result.split("\n",-1);footer="EXE next   AC exit";break;
+                String prompt=solve&&!editingExpression&&!prompts.isEmpty()&&field==prompts.size()-1?"Solve for "+label():label();
+                String visible=replaceInitial?draft:draft.substring(0,caret)+"▏"+draft.substring(caret);
+                lines=new String[]{expression,prompt+" = "+visible,""};selected=1;break;
+            case CANT_SOLVE:title="Can't Solve";lines=new String[]{"Continue: [=]","Cancel: [AC]"};footer="= continue   AC exit";break;
+            case RESULT:title=solve?"SOLVE • RESULT":"CALC • RESULT";lines=solve?new String[]{expression,result.split("\n",-1)[0],result.split("\n",-1)[1]}:new String[]{expression,result.substring("Result = ".length())};footer="EXE next   AC exit";break;
             default:lines=new String[]{""};break;
         }
         if(!notice.isEmpty())footer=notice;return new HardwareModeSession.View(title,lines,selected,0,footer);

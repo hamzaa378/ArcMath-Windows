@@ -44,16 +44,17 @@ public final class DeviceMenuController {
     private Page current;
     private String notice="";
     private String pendingEsFormat="";
+    private String esCode="";
     public DeviceMenuController(DesktopModel model,Consumer<String> action){this.model=model;this.action=action;}
     public boolean isOpen(){return current!=null||!pendingEsFormat.isEmpty();}
     public boolean awaitingEsFormat(){return !pendingEsFormat.isEmpty();}
     public String notice(){return notice;}
     public View view(){
-        if(!pendingEsFormat.isEmpty())return new View("ES • "+pendingEsFormat+" → "+
-            (pendingEsFormat.equals("NORM")?"1 / 2":"digit 0–9"),new String[0],0,notice);
+        if(!pendingEsFormat.isEmpty())return new View("ES • "+pendingEsFormat, pendingEsFormat.equals("NORM")?new String[]{"Norm 1","Norm 2"}:
+            pendingEsFormat.equals("CONST")||pendingEsFormat.equals("CONV")?new String[]{esCode}:new String[]{"0~9?"},0,notice);
         return current==null?null:new View(current.title,current.entries.clone(),current.selected,notice,current.children);
     }
-    public void close(){current=null;history.clear();notice="";pendingEsFormat="";}
+    public void close(){current=null;history.clear();notice="";pendingEsFormat="";esCode="";}
     private void start(String title,String[] entries,IntConsumer select){close();current=new Page(title,entries,select);}
     private void start(String title,IntConsumer select,String... options){start(title,options,select);}
     private void push(String title,String[] entries,IntConsumer select){
@@ -70,6 +71,18 @@ public final class DeviceMenuController {
         if(!pendingEsFormat.isEmpty()){
             if("AC".equals(key)||"ON".equals(key)||"BACK".equals(key)){close();return;}
             if(key.matches("[0-9]")){
+                if(pendingEsFormat.equals("CONST")||pendingEsFormat.equals("CONV")){
+                    esCode+=key;
+                    if(esCode.length()==2){
+                        int code=Integer.parseInt(esCode);
+                        if(code>=1&&code<=40){
+                            if(pendingEsFormat.equals("CONST"))action.accept("INSERT:"+EsScientificToken.constant(code));
+                            else action.accept("ES_METRIC_CODE:"+code);
+                            close();
+                        }else{esCode="";notice="Range ERROR";}
+                    }
+                    return;
+                }
                 int n=Integer.parseInt(key);
                 if(pendingEsFormat.equals("NORM")&&(n<1||n>2))return;
                 switch(pendingEsFormat){
@@ -82,6 +95,23 @@ public final class DeviceMenuController {
             return;
         }
         if(current==null)return;
+        if(!model.cwLayout()&&(current.title.startsWith("STO •")||current.title.startsWith("RCL •"))){
+            if("AC".equals(key)||"BACK".equals(key)){close();return;}
+            String letter=PhysicalKeyMap.esMemoryLetter(key);
+            if(letter!=null)activate("abcdefxym".indexOf(letter));
+            return;
+        }
+        if(current.title.startsWith("ES • CLR ")&&!current.title.equals("ES • CLR")){
+            if("=".equals(key)||"EXE".equals(key)||"OK".equals(key))activate(0);
+            else if("AC".equals(key)||"BACK".equals(key))close();
+            return;
+        }
+        if("ES • CONTRAST".equals(current.title)){
+            if("LEFT".equals(key))model.setCwContrast(model.cwContrast()-1);
+            else if("RIGHT".equals(key))model.setCwContrast(model.cwContrast()+1);
+            else if("AC".equals(key)||"=".equals(key)||"OK".equals(key)||"BACK".equals(key))close();
+            return;
+        }
         if("CW • Contrast".equals(current.title)){
             if("LEFT".equals(key))model.setCwContrast(model.cwContrast()-1);
             else if("RIGHT".equals(key))model.setCwContrast(model.cwContrast()+1);
@@ -92,14 +122,15 @@ public final class DeviceMenuController {
         if("AC".equals(key)||"HOME".equals(key)){close();return;}
         if("BACK".equals(key)){back();return;}
         if("DOWN".equals(key) && !model.cwLayout() &&
-                "ES • SHIFT MODE SETUP".equals(current.title)&&current.selected==7){
+                "ES • SHIFT MODE SETUP".equals(current.title)){
                 esSetupSecondPage();return;
             }
             if("UP".equals(key) && !model.cwLayout() &&
-                "ES • SETUP PAGE 2".equals(current.title)&&current.selected==0){
+                "ES • SETUP PAGE 2".equals(current.title)){
                 back();return;
             }
-            if("UP".equals(key)||"DOWN".equals(key)){
+            if(!model.cwLayout()&&current.title.startsWith("ES • ")&&!current.title.equals("ES • CONV")&&!key.matches("[1-9]"))return;
+        if("UP".equals(key)||"DOWN".equals(key)){
             int delta="UP".equals(key)?-1:1;
             current.selected=current.wrap?Math.floorMod(current.selected+delta,current.entries.length):
                 Math.max(0,Math.min(current.entries.length-1,current.selected+delta));
@@ -129,6 +160,7 @@ public final class DeviceMenuController {
     /** LCD tap selects a visible row. The Android controller highlights the row
      * before entering; keep that selection when a submenu is dismissed. */
     public void choose(int index){
+        if(pendingEsFormat.equals("NORM")&&index>=0&&index<2){press(Integer.toString(index+1));return;}
         if(current!=null&&index>=0&&index<current.entries.length){
             current.selected=index;activate(index);
         }
@@ -151,20 +183,19 @@ public final class DeviceMenuController {
         });
         else start("ES • SHIFT MODE SETUP",i->{
             switch(i){
-                case 0:push("ES • MthIO",j->{model.selectInputOutput(j);back();},"MathO (limited natural display)","LineO");break;
-                case 1:model.selectInputOutput(2);close();break;
+                case 0:push("ES • MthIO",j->{selectInputOutput(j);close();},"MathO","LineO");break;
+                case 1:selectInputOutput(2);close();break;
                 case 2:case 3:case 4:model.setAngle(Expression.Angle.values()[i-2]);close();break;
                 case 5:pendingEsFormat="FIX";current=null;history.clear();break;
                 case 6:pendingEsFormat="SCI";current=null;history.clear();break;
                 case 7:pendingEsFormat="NORM";current=null;history.clear();break;
             }
-        },"MthIO (MathO / LineO)","LineIO","Deg","Rad","Gra","Fix (next digit)","Sci (next digit)","Norm (1 or 2)");
+        },"MthIO","LineIO","Deg","Rad","Gra","Fix","Sci","Norm");
     }
     /** Original non-PLUS fx-991ES second SHIFT MODE setup page from Android 4.21.27. */
     private void esSetupSecondPage(){
         push("ES • SETUP PAGE 2",new String[]{
-            "ab/c • Mixed Fraction","d/c • Improper Fraction","CMPLX • Result",
-            "STAT • Frequency","Disp • Decimal Point","CONT • Contrast"
+            "ab/c","d/c","CMPLX","STAT","Disp","◀CONT▶"
         },i->{
             switch(i){
                 case 0:model.setMixedFractions(true);close();break;
@@ -172,7 +203,7 @@ public final class DeviceMenuController {
                 case 2:push("ES • CMPLX FORMAT",new String[]{"a+bi","r∠θ"},j->{model.setComplexPolar(j==1);model.reformatResult();close();});break;
                 case 3:push("ES • STAT FORMAT",new String[]{"On","Off"},j->{model.setStatFrequencyDefault(j==0);close();});break;
                 case 4:push("ES • DISP",new String[]{"Dot (.)","Comma (,)"},j->{model.setDecimalComma(j==1);model.reformatResult();close();});break;
-                case 5:push("ES • CONTRAST",new String[]{"LCD contrast follows OS display","Back"},j->{back();});break;
+                case 5:push("ES • CONTRAST",new String[]{"◀  LIGHT       DARK  ▶"},j->{close();});break;
                 default:throw new IllegalArgumentException("ES setup selection");
             }
         });
@@ -204,7 +235,7 @@ public final class DeviceMenuController {
     private void cwCalculation(){
         push("CW • Calc Settings",PhysicalMenus.CW_CALC,i->{
             switch(i){
-                case 0:push("CW • Input/Output",PhysicalMenus.CW_IO,j->{model.selectInputOutput(j);back();});break;
+                case 0:push("CW • Input/Output",PhysicalMenus.CW_IO,j->{selectInputOutput(j);back();});break;
                 case 1:push("CW • Angle Unit",j->{model.setAngle(Expression.Angle.values()[j]);back();},"Degree","Radian","Gradian");break;
                 case 2:cwNumberFormat();break;
                 case 3:push("CW • Engineer Symbol",j->{model.setEngineeringSymbols(j==0);back();},"On (approx)","Off");break;
@@ -279,9 +310,25 @@ public final class DeviceMenuController {
     }
     /** Android ES SHIFT+8 CONV: insert command in the expression and use
      * implicit Ans when the input is empty. No made-up default operand. */
+    public void esClear(){
+        start("ES • CLR",i->push("ES • CLR "+new String[]{"Setup","Memory","All"}[i],j->{
+            if(j==0){
+                model.reset(i);
+                if(i!=1)model.selectMode("COMP");
+                action.accept("ES_RESET:"+i);close();
+            }else close();
+        },"Yes","Cancel"),"Setup","Memory","All");
+    }
+    public void esAngleUnit(){
+        String[] units={"°","ʳ","ᵍ"};start("ES • DRG",i->{action.accept("INSERT:"+units[i]);close();},units);
+    }
+    public void esHyperbolic(){
+        String[] names={"sinh","cosh","tanh","sinh⁻¹","cosh⁻¹","tanh⁻¹"};
+        start("ES • hyp",i->{action.accept("INSERT:"+new String[]{"sinh(","cosh(","tanh(","asinh(","acosh(","atanh("}[i]);close();},names);
+    }
+    public void esConstants(){close();pendingEsFormat="CONST";}
     public void esConversions(){
-        start("ES • CONV",com.novacalc.app.math.UnitConversions.NAMES,
-            i->{action.accept("ES_CONVERT:"+i);close();});
+        close();pendingEsFormat="CONV";
     }
     public void functions(){
         openCatalog(CatalogModel.functions(),true);
@@ -311,12 +358,27 @@ public final class DeviceMenuController {
             }else{action.accept("INSERT:"+variable.toLowerCase(Locale.ROOT));close();}
         },labels);
     }
+    private void selectInputOutput(int choice){
+        int prior=model.inputOutputChoice();
+        model.selectInputOutput(choice);
+        if(prior!=model.inputOutputChoice())action.accept("IO_CHANGED:"+prior+":"+model.inputOutputChoice());
+    }
     /** Physical RCL and SHIFT+RCL (STO), using Android's nine memory labels. */
     public void memory(boolean store){
+        memory(store,false);
+    }
+    public void memory(boolean store,boolean contextual){
         String[] ids={"A","B","C","D","E","F","X","Y","M"};
         start(store?"STO • store answer in":"RCL • recall memory",ids,i->{
-            if(store)model.storeVariable(ids[i],model.answer());
-            else action.accept("INSERT:"+ids[i].toLowerCase(Locale.ROOT));
+            if(contextual){action.accept((store?"ES_STORE:":"ES_RECALL:")+ids[i]);close();return;}
+            if(store){
+                if(!model.showingResult()&&!model.input().isBlank())model.evaluate();
+                if(!model.input().isBlank()&&!model.validResultForFormat()){close();return;}
+                model.storeVariable(ids[i],model.answer());
+            }
+            else if(model.showingResult()||model.input().isBlank()){
+                model.setInput(ids[i].toLowerCase(Locale.ROOT));model.evaluate();
+            }else action.accept("INSERT:"+ids[i].toLowerCase(Locale.ROOT));
             close();
         });
     }
