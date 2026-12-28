@@ -107,8 +107,7 @@ upgrade, uninstall, preferences and unmanaged-directory safeguards were
 tested. Windows installer compilation, PE architecture inspection and full
 extraction/hash checks were performed on Linux. Actual Windows install,
 launch, DPI, touchscreen, orientation-sensor and uninstall tests are pending
-until the corresponding Windows environments are available. See the release
-audit report for the precise checks and results. The bundled runtime licenses
+until the corresponding Windows environments are available. See [validation and known limitations](VALIDATION_4.26.23.md) for the original local evidence and subsequent hosted Windows CI failure. Verify downloads using the [release asset checksums](RELEASE_ASSETS_SHA256SUMS.txt). The bundled runtime licenses
 and notices remain in the packages.
 
 ## Third-party runtime source and notices

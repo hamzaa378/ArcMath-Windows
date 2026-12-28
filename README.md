@@ -1,10 +1,21 @@
 # ArcMath Studio: Desktop v4.26.23
 
-ArcMath Studio is a Java Swing calculator for Windows and Linux, with five profiles and one complete desktop source tree. v4.26.23 extends physical-calculator equivalence, spreadsheet/table entry, precision, LCD artwork, responsive layouts and installable desktop packaging. See [this release](docs/RELEASE_4.26.23.md). v4.26.22 adds a four-profile calculator parity audit, contextual menus and memory fixes, large-key desktop touch view, and a clearer Advanced task browser. See the [release report](docs/RELEASE_4.26.22.md). v4.26.21 improves physical menu and prompt fidelity, particularly Scientific Classic. See the [menu parity report](docs/RELEASE_4.26.21.md). v4.26.20 keeps the responsive desktop improvements and corrects quadratic Statistics estimates, CW settings feedback and reset behavior, and MJ-12D idle shutoff. See the [v4.26.20 release notes](docs/RELEASE_4.26.20.md), the earlier [responsive update](docs/RESPONSIVE_DESKTOP_UPDATE.md), and the [Equivalence Fix report](docs/EQUIVALENCE_FIX_RELEASE.md). The Swing build does not require a mobile SDK.
+An independent Java Swing desktop calculator for Windows and Linux, with four physical-calculator-inspired profiles and a separate Advanced workspace for graphing and numerical analysis.
 
-![ArcMath Studio desktop preview](docs/desktop-preview.png)
+[Download packages / view releases](https://github.com/hamzaa378/ArcMath-Windows/releases) · [Quick-start guide](docs/USER_GUIDE.md) · [Version 4.26.23 release notes](docs/RELEASE_4.26.23.md) · [Validation and known limitations](docs/VALIDATION_4.26.23.md)
 
-See the [Matrix and Vector LCD audit](docs/MATRIX_VECTOR_LCD_AUDIT.md), [Table and Statistics LCD audit](docs/PHYSICAL_LCD_PARITY_AUDIT.md), [mode audit](docs/MODE_INPUT_OUTPUT_AUDIT.md), and [hardware layout notes](docs/HARDWARE_USABILITY.md). Testing uses real Swing components in headless mode; it does not establish native Windows input/DPI behavior or exact physical-calculator parity.
+![Scientific Menu profile, actual v4.26.23 Swing capture](docs/screenshots/scientific-menu.png)
+
+## Quick start (no build required)
+
+- **Windows x64:** choose the bundled setup executable or the bundled portable ZIP. Extract the whole portable archive and double-click `Start_ArcMath.cmd`. Java is bundled.
+- **Linux:** choose the bundled Debian package or portable archive, or a system-Java alternative. Read [installation and compatibility](docs/INSTALLERS.md).
+- **Java desktop JAR:** use a compatible Java 17+ desktop runtime. See the standalone artifact in Releases.
+- **Source developers:** build/test instructions are below. The project requires no Android SDK.
+
+The official release assets are published separately from the source repository. If Releases has not yet been populated, the source alone is not a ready-to-install download.
+
+**Verification status:** The original v4.26.23 Linux audit passed its current regression gates and package checks. A subsequent hosted Ubuntu job passed, but the Windows HF10 headless job failed; its native cause remains to be diagnosed. Physical hardware equivalence, Windows-native installation, touchscreen and sensor rotation are not certified. See [validation](docs/VALIDATION_4.26.23.md).
 
 ## Profiles
 
@@ -14,7 +25,19 @@ See the [Matrix and Vector LCD audit](docs/MATRIX_VECTOR_LCD_AUDIT.md), [Table a
 - Business Compact — MJ-12D-inspired commercial calculator
 - Advanced — distinct graphing, numerical, symbolic, engineering and data-analysis workspace
 
-## Requirements
+## Screenshot gallery
+
+| Scientific Classic | Business Review |
+|---|---|
+| ![ES PLUS style](docs/screenshots/scientific-classic.png) | ![DJ-120D style](docs/screenshots/business-review.png) |
+
+| Business Compact | Advanced |
+|---|---|
+| ![MJ-12D style](docs/screenshots/business-compact.png) | ![Advanced task browser](docs/screenshots/advanced.png) |
+
+[More actual UI captures and operating instructions](docs/USER_GUIDE.md#screenshot-gallery).
+
+## Build requirements (developers)
 
 - JDK 17 or later (full JDK, including `javac` and `jar`). The compilation target is Java 17.
 - Python 3 for the regression runner and release inventory verification; no pip packages required.
@@ -93,11 +116,11 @@ The desktop core contains platform-independent Java classes that were historical
 
 ## Repository and release files
 
-Commit the contents of the extracted folder, including `.github`, `.gitignore`, and `.gitattributes`. Generated JARs, installers, local calculator data and raw diagnostic logs do not belong in the source repository. GitHub Actions is configured to build and test with JDK 17 on Linux and Windows; that hosted workflow has not yet run. To verify an untouched extraction of the release ZIP, run `python scripts/verify_release_inventory.py` before editing or checking out via Git.
+Commit the contents of the extracted folder, including `.github`, `.gitignore`, and `.gitattributes`. Generated JARs, installers, local calculator data and raw diagnostic logs do not belong in the source repository. GitHub Actions builds and tests with JDK 17 on Linux and Windows. See the latest [Actions runs](https://github.com/hamzaa378/ArcMath-Windows/actions) and the [recorded validation status](docs/VALIDATION_4.26.23.md). For the graphical GitHub Desktop / File Explorer publishing workflow, see [publishing instructions](docs/GITHUB_PUBLISHING.md). To verify an untouched extraction of the release ZIP, run `python scripts/verify_release_inventory.py` before editing or checking out via Git.
 
 ## License and trademarks
 
-No license has been selected on the owner's behalf. Before publishing publicly or granting redistribution rights, choose a license that you are authorized to apply and review third-party rights and branding. Product model names are used descriptively; this project is not affiliated with their manufacturer.
+No project license has been selected by the owner. Public source visibility does not itself grant an open-source license. The third-party runtime notices remain separate; the owner should confirm redistribution rights and choose a project license if desired. Product model names are used descriptively; this project is not affiliated with their manufacturer.
 
 ## Large keys / touch view
 
