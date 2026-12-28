@@ -20,6 +20,26 @@ public final class CwFormatMenu {
         boolean calculate="CALCULATE".equals(app);
         return actionsInternal(result,complexApp,calculate);
     }
+    public static int[] physicalActions(Complex result,String app,String provenExact){
+        if(result==null||!result.finite())return new int[0];
+        boolean complex="COMPLEX".equals(app),calculate="CALCULATE".equals(app);
+        List<Integer> list=new ArrayList<>();
+        if(result.im!=0){
+            if(complex){list.add(RECTANGULAR);list.add(POLAR);}
+        }else{
+            list.add(STANDARD);list.add(DECIMAL);
+            boolean integer=result.decimalValue()!=null?result.decimalValue().stripTrailingZeros().scale()<=0:result.re==Math.rint(result.re);
+            if(calculate&&integer&&result.re>=2&&result.re<=9_999_999_999d)list.add(PRIME_FACTOR);
+            if(complex){list.add(RECTANGULAR);list.add(POLAR);}
+            String fraction=FractionMath.convertExact(provenExact,false,null);
+            if(fraction==null&&(provenExact==null||!provenExact.contains("√")&&!provenExact.contains("π")))
+                fraction=FractionMath.formatPhysical(result,false,null);
+            if(!integer&&fraction!=null&&fraction.contains("/")){list.add(IMPROPER);list.add(MIXED);}
+            list.add(ENGINEERING);
+            if(SexagesimalMath.canFormatPhysical(result))list.add(SEXAGESIMAL);
+        }
+        return list.stream().mapToInt(Integer::intValue).toArray();
+    }
     /** Kept for source compatibility with historical tests of Calculate/Complex. */
     public static int[] actions(Complex result,boolean complexApp){
         return actionsInternal(result,complexApp,!complexApp);

@@ -294,6 +294,24 @@ public final class NaturalMathLayout {
             while(j<end&&Character.isDigit(source.charAt(j)))j++;
             return j;
         }
+        /** The serializer uses parenthesized slots for all blank-base powers,
+         * even for a single digit. Only hide those structural delimiters
+         * when their contents are already a single visual/evaluation atom.
+         * A negative or compound base needs the actual visible grouping. */
+        private boolean powerBaseNeedsGrouping(int from,int to){
+            String base=source.substring(from,to);
+            if(base.isEmpty()||base.length()==1||base.equalsIgnoreCase("ans")||
+               base.matches("[0-9]+(?:[.][0-9]*)?(?:E[+-]?[0-9]+)?")||
+               base.matches("[.][0-9]+(?:E[+-]?[0-9]+)?"))return false;
+            int open=base.indexOf('(');
+            if(open>0&&base.substring(0,open).matches("[a-zA-Z][a-zA-Z0-9]*")&&close(from+open,to)==to-1)return false;
+            if(base.startsWith("(")){
+                int end=close(from,to);
+                if(end==to-1)return false;
+                if(end>=0&&end+2<to&&source.charAt(end+1)=='/'&&source.charAt(end+2)=='('&&close(end+2,to)==to-1)return false;
+            }
+            return true;
+        }
         Node sequence(int begin,int end,float size,int depth){
             if(depth>40)return textSegment(begin,end,size);
             List<Node> parts=new ArrayList<>();int i=begin;
@@ -359,23 +377,11 @@ public final class NaturalMathLayout {
                 // Original MathI displays SHIFT-ln as e^(...) rather than
                 // the implementation token exp(...), and SHIFT-trig as
                 // sin⁻¹/cos⁻¹/tan⁻¹. Keep the argument a genuine editable slot.
-                if(source.startsWith("exp(",i)){
-                    int open=i+3,closing=close(open,end);
+                String exponential=source.startsWith("pow10(",i)?"pow10":source.startsWith("exp(",i)?"exp":null;
+                if(exponential!=null){
+                    int open=i+exponential.length(),closing=close(open,end);
                     if(closing>=0){
-                        // SHIFT+8 (Euler constant) is encoded as exp(1) to
-                        // preserve the AST and avoid colliding with register E.
-                        // Draw the constant as a single italic-style e, rather
-                        // than an exposed e^1, unless the caret is inside its
-                        // editable exponent slot. Preserve source hit targets.
-                        if(closing==i+5 && source.charAt(i+4)=='1' &&
-                           !(caret>i && caret<closing+1)){
-                            Node eConstant=text("e",size);
-                            for(int offset=i;offset<=closing+1;offset++)
-                                eConstant.stops.add(new Stop(offset,
-                                    offset==i?0:eConstant.width,0));
-                            parts.add(eConstant);i=closing+1;continue;
-                        }
-                        parts.add(power(text("e",size),slot(open+1,closing,size*.72f,depth+1),size));
+                        parts.add(power(text(exponential.equals("pow10")?"10":"e",size),slot(open+1,closing,size*.72f,depth+1),size));
                         i=closing+1;continue;
                     }
                 }
@@ -464,6 +470,10 @@ public final class NaturalMathLayout {
                             int expEnd=close(closing+2,end);
                             if(expEnd>=0){
                                 Node base=slot(i+1,closing,size,depth+1);
+                                if(powerBaseNeedsGrouping(i+1,closing)){
+                                    Node left=textSegment(i,i+1,size),right=textSegment(closing,closing+1,size);
+                                    base=row(java.util.Arrays.asList(left,base,right));
+                                }
                                 Node exp=slot(closing+3,expEnd,size*.69f,depth+1);
                                 parts.add(power(base,exp,size));i=expEnd+1;continue;
                             }

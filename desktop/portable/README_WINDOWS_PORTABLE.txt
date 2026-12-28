@@ -1,10 +1,10 @@
-ArcMath Studio Windows portable v4.26.22
-Desktop release candidate: v4.26.22
+ArcMath Studio Windows portable v4.26.23
+Desktop release candidate: v4.26.23
 
 Requires Java 17 or newer, discoverable through JAVA_HOME or PATH.
 Extract this ZIP into a new writable folder, not inside your old installation.
 Double-click Start_ArcMath.bat (or run-arcmath.bat) to launch the calculator.
-Your saved data goes in the local data-v4.26.22 folder so existing releases remain untouched.
+Your saved data goes in the local data-v4.26.23 folder so existing releases remain untouched.
 RUN_SELF_TEST_WINDOWS.cmd checks Java/JAR startup without opening the calculator GUI.
 
 In compact windows or for touch input, choose Settings > Large keys / touch view.

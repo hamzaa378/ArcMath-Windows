@@ -29,7 +29,7 @@ public final class HF10ModelRegressionTest {
         keys(b,"BACK");ok(b.view().footer.equals("base-edit"),"overflow back keeps entry");keys(b,"DEL","0","EXE");ok(b.view().lines[1].equals("2147483647"),"overflow correction");
         keys(b,"FORMAT","FORMAT","2");ok(b.view().footer.equals("base-error"),"invalid digit error");keys(b,"BACK");ok(b.view().lines[1].equals("01111111111111111111111111111111"),"invalid entry preserves result");
         keys(b,"AC");ok(b.view().footer.equals("base-idle"),"AC returns idle");
-        m.switchCalculatorProfile(CalculatorProfile.ES);b=flow(m,"BASE-N");type(b,"10");keys(b,"=","log");ok(b.view().lines[1].equals("0000000000001010"),"ES remains 16 bit");ok(!b.view().footer.startsWith("base-"),"ES display policy unchanged");
+        m.switchCalculatorProfile(CalculatorProfile.ES);b=flow(m,"BASE-N");type(b,"10");keys(b,"=","log");ok(b.view().lines[1].equals("0000000000001010"),"ES remains 16 bit");ok(b.view().footer.equals("base-result"),"ES result display state");
     }
     static void viewport(){
         DesktopModel m=cw();eval(m,"7");String original="1234567890".repeat(12)+"123456789";m.presentResult(original);

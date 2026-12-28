@@ -16,6 +16,15 @@ public final class StatisticsExpressions {
     }
     public static Map<String,Complex> variables(StatisticsTable table,String regression) {
         if(table==null)throw new IllegalArgumentException("Enter statistics observations first");
+        if(table.physicalPrecision()){
+            Map<String,Complex> values=new HashMap<>();
+            table.decimalStatistics().forEach((name,value)->values.put(name.toLowerCase(Locale.ROOT),Complex.physicalDecimal(value,!table.cw)));
+            if(table.paired){
+                try{table.decimalRegression(regression).forEach((name,value)->values.put(name.toLowerCase(Locale.ROOT),Complex.physicalDecimal(value,!table.cw)));}
+                catch(IllegalArgumentException ignored){/* Other statistics remain available. */}
+            }
+            return values;
+        }
         StatisticsTable.Summary s=table.summary();
         Map<String,Complex> m=new HashMap<>();
         put(m,"n",s.n);put(m,"sumX",s.sumX);put(m,"sumX2",s.sumX2);

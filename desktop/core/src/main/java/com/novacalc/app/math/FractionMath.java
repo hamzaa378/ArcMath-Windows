@@ -44,9 +44,53 @@ public final class FractionMath {
         String result=mixed?rational.mixed():rational.improper();
         // Match the Casio fraction-display limit: number of digits plus
         // separators must fit within ten character positions.
-        String digits=result.replace("−", "-").replace(" ", "");
+        String digits=rational.mixed().replace("−", "-");
         if(digits.length()>10)return fallback;
         return result;
+    }
+    /** Physical conversion never invents an allowed fraction from a merely
+     * close value. A decimal representation is accepted when its reduced
+     * rational fits the LCD, or a reconstructed candidate rounds to the
+     * same stored 15/23-digit decimal. */
+    public static String formatPhysical(Complex value,boolean mixed,String fallback){
+        if(value==null||!value.finite()||value.im!=0)return fallback;
+        java.math.BigDecimal d=value.decimalValue();
+        if(d!=null){
+            d=d.stripTrailingZeros();
+            if(d.scale()<=0)return d.toPlainString();
+            if(d.scale()<=120){
+                java.math.BigInteger n=d.unscaledValue(),den=java.math.BigInteger.TEN.pow(d.scale()),g=n.abs().gcd(den);
+                n=n.divide(g);den=den.divide(g);
+                try{
+                    Rational r=new Rational(n.longValueExact(),den.longValueExact());
+                    if(r.mixed().length()<=10)return mixed?r.mixed():r.improper();
+                }catch(ArithmeticException ignored){}
+            }
+        }
+        Rational r=approximate(value.re);
+        if(r==null||r.mixed().length()>10)return fallback;
+        if(d!=null){
+            java.math.BigDecimal reconstructed=java.math.BigDecimal.valueOf(r.numerator)
+                .divide(java.math.BigDecimal.valueOf(r.denominator),new java.math.MathContext(value.decimalPrecision(),java.math.RoundingMode.HALF_UP));
+            if(reconstructed.compareTo(d)!=0)return fallback;
+        }else if((double)r.numerator/r.denominator!=value.re)return fallback;
+        return mixed?r.mixed():r.improper();
+    }
+    /** Convert a previously proven exact rational display without rounding
+     * its numerator or reconstructing a denominator from a double. */
+    public static String convertExact(String exact,boolean mixed,String fallback){
+        if(exact==null)return fallback;
+        String text=exact.replace('−','-');
+        java.util.regex.Matcher m=java.util.regex.Pattern.compile("(-?)([0-9]+)(?: ([0-9]+))?/([0-9]+)").matcher(text);
+        if(!m.matches())return fallback;
+        try{
+            long a=Long.parseLong(m.group(2)),d=Long.parseLong(m.group(4));
+            long n=m.group(3)==null?a:Math.addExact(Math.multiplyExact(a,d),Long.parseLong(m.group(3)));
+            if(!m.group(1).isEmpty())n=-n;
+            Rational r=new Rational(n,d);
+            if(r.mixed().length()>10)return fallback;
+            return mixed?r.mixed():r.improper();
+        }catch(RuntimeException error){return fallback;}
     }
     public static boolean fractionExpression(String expression){
         if(expression==null||expression.indexOf('.')>=0)return false;

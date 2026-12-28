@@ -10,7 +10,56 @@ public final class BaseNCalculator {
     private final boolean cw;
     private BaseNMath.Base base=BaseNMath.Base.DEC;
     private final StringBuilder input=new StringBuilder();
-    private int ans=0;
+    private int ans=0,cursor=0,historyIndex=-1;
+    private record History(String expression,int result,BaseNMath.Base base){}
+    private final java.util.ArrayList<History> history=new java.util.ArrayList<>();
+    public int cursor(){return cursor;}
+    public int historyIndex(){return historyIndex<0?history.size():historyIndex;}
+    public int historySize(){return history.size();}
+    public void clearHistory(){history.clear();historyIndex=-1;}
+    public String displayExpression(){
+        String raw=result?input.toString():input.substring(0,cursor)+(inputLimitWarning()?"■":"│")+input.substring(cursor);
+        return raw.replace("D:","d").replace("H:","h").replace("B:","b").replace("O:","o")
+            .replace("@X","x").replace("@Y","y").replace("@Z","z").replace("@","")
+            .replace("NOT(","Not(").replace("NEG(","Neg(").replace("ANS","Ans")
+            .replace(" AND "," and ").replace(" OR "," or ").replace(" XOR "," xor ").replace(" XNOR "," xnor ")
+            .replace("*","×").replace("/","÷");
+    }
+    private static final String[] ATOMIC={" AND "," OR "," XOR "," XNOR ","NOT(","NEG(","ANS"};
+    /** Calculator command count; prefix and register tokens are not two Java bytes.
+     * Replay storage is only an estimate because the actual firmware encoding
+     * is not documented. The ES calculation input bound itself is 99 bytes. */
+    static int inputBytes(String value){
+        int units=0;
+        for(int p=0;p<value.length();){
+            int consumed=0;
+            for(String token:ATOMIC)if(value.regionMatches(true,p,token,0,token.length())){consumed=token.length();break;}
+            if(consumed==0&&p+1<value.length()&&(value.charAt(p)=='@'||value.charAt(p+1)==':'))consumed=2;
+            if(consumed!=0){units++;p+=consumed;}
+            else {if(!Character.isWhitespace(value.charAt(p)))units++;p++;}
+        }
+        return units;
+    }
+    public boolean inputLimitWarning(){return !cw&&inputBytes(input.toString())>=89;}
+    private int left(int p){
+        for(String token:ATOMIC)if(p>=token.length()&&input.substring(p-token.length(),p).equals(token))return p-token.length();
+        return p>=2&&(input.charAt(p-1)==':'||input.charAt(p-2)=='@')?p-2:Math.max(0,p-1);
+    }
+    private int right(int p){
+        for(String token:ATOMIC)if(input.indexOf(token,p)==p)return p+token.length();
+        return p+1<input.length()&&(input.charAt(p)=='@'||input.charAt(p+1)==':')?p+2:Math.min(input.length(),p+1);
+    }
+    public void jump(boolean end){if(!result)cursor=end?input.length():0;}
+    public void move(int direction){
+        if(result){result=false;cursor=direction<0?input.length():0;return;}
+        cursor=direction<0?left(cursor):right(cursor);
+    }
+    public boolean replay(int direction){
+        if(history.isEmpty())return false;
+        int next=historyIndex<0?(direction<0?history.size()-1:0):Math.max(0,Math.min(history.size()-1,historyIndex+direction));
+        History h=history.get(next);historyIndex=next;input.setLength(0);input.append(h.expression());
+        cursor=input.length();ans=h.result();base=h.base();result=true;return true;
+    }
     private boolean result=true;
     public BaseNCalculator(boolean cw){this.cw=cw;}
     public BaseNMath.Base base(){return base;}
@@ -20,14 +69,17 @@ public final class BaseNCalculator {
     public boolean showingResult(){return result;}
     public int value(){return ans;}
     public String answer(){return BaseNPhysical.pad(ans,base,cw);}
-    public void clear(){input.setLength(0);result=true;ans=0;}
+    public void clear(){input.setLength(0);cursor=0;historyIndex=-1;result=true;ans=0;}
     public void clearEntry(){clear();}
-    public void backspace(){if(result){input.setLength(0);result=false;return;}if(input.length()>0){int n=input.length();if(!cw&&n>=2&&input.charAt(n-1)==':')input.delete(n-2,n);else input.deleteCharAt(n-1);}}
+    public void backspace(){
+        if(result){result=false;cursor=input.length();}
+        if(cursor>0){int start=left(cursor);input.delete(start,cursor);cursor=start;}
+    }
     public void choose(BaseNMath.Base next){
         if(next==null)throw new IllegalArgumentException("Number base required");
         if(result)BaseNPhysical.checked(ans,next,cw);
         base=next;
-        if(!result)input.setLength(0);
+        if(!result){input.setLength(0);cursor=0;}
         result=true;
     }
     public void cycle(){
@@ -54,20 +106,29 @@ public final class BaseNCalculator {
         // Reject an overlong key token before changing the result flag or
         // replacing the previous calculation. Failed input is atomic.
         String continued=result&&op&&continueResult?answer():"";
-        int existing=result?continued.length():input.length();
-        if(existing+token.length()>180)throw new IllegalArgumentException("Input is too long");
+        if(!cw){
+            String prior=result?continued:input.toString();
+            // As on the ordinary ES expression editor, a key beyond the
+            // documented limit is ignored and the existing draft remains usable.
+            if(inputBytes(prior)+inputBytes(value)>99)return;
+        }else{
+            // Retain the existing CW software guard; total firmware byte
+            // capacity is not explicitly stated by the target CW manual.
+            int existing=result?continued.length():input.length();
+            if(existing+token.length()>180)throw new IllegalArgumentException("Input is too long");
+        }
         if(result){
             input.setLength(0);
             if(op)input.append(continued);
-            result=false;
+            cursor=input.length();result=false;
         }
-        input.append(value);
+        input.insert(cursor,value);cursor+=value.length();historyIndex=-1;
     }
     private BaseNMath.Base operandBase(){
         java.util.ArrayDeque<BaseNMath.Base> scopes=new java.util.ArrayDeque<>();
         BaseNMath.Base current=base;
-        String text=input.toString().toUpperCase(Locale.ROOT);
-        if(!cw){
+        String text=input.substring(0,cursor).toUpperCase(Locale.ROOT);
+        {
             int p=text.lastIndexOf(':');
             if(p>0){
                 BaseNMath.Base prefix=switch(text.charAt(p-1)){case 'D'->BaseNMath.Base.DEC;case 'H'->BaseNMath.Base.HEX;case 'B'->BaseNMath.Base.BIN;case 'O'->BaseNMath.Base.OCT;default->base;};
@@ -92,11 +153,20 @@ public final class BaseNCalculator {
     }
     public int execute(){return execute(ans);}
     public int execute(Integer rememberedAnswer){
+        return execute(rememberedAnswer,java.util.Map.of());
+    }
+    public int execute(Integer rememberedAnswer,java.util.Map<String,Complex> vars){
         if(input.length()==0){result=true;return ans;}
         // Strict physical-calculator evaluation rather than the legacy extended
         // expression evaluator, which accepts non-Casio operators and wraparound.
-        ans=BaseNPhysical.evaluate(input.toString(),base,cw,rememberedAnswer);
+        ans=BaseNPhysical.evaluate(input.toString(),base,cw,rememberedAnswer,vars);
         result=true;
+        history.add(new History(input.toString(),ans,base));
+        if(!cw){
+            int bytes=0;for(History h:history)bytes+=inputBytes(h.expression())+5;
+            while(history.size()>1&&bytes>200){bytes-=inputBytes(history.remove(0).expression())+5;}
+        }else if(history.size()>50)history.remove(0);
+        historyIndex=history.size()-1;
         return ans;
     }
 }

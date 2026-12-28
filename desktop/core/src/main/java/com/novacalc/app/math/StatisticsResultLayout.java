@@ -17,7 +17,8 @@ public final class StatisticsResultLayout {
         Row(String label,double value){this.label=label;this.value=value;}
     }
     private static void add(List<Row> out,String label,double value){
-        if(Double.isFinite(value))out.add(new Row(label,value));
+        if(Double.isInfinite(value))throw new ArithmeticException("STAT numeric overflow");
+        if(!Double.isNaN(value))out.add(new Row(label,value));
     }
     /** Exact CW 1-Var / 2-Var results row order from the fx-991CW user guide. */
     public static List<Row> cw(StatisticsTable.Summary s,boolean paired){
@@ -53,6 +54,22 @@ public final class StatisticsResultLayout {
             add(rows,"Med",s.median);
             add(rows,"Q3",s.q3);
             add(rows,"max(x)",s.maxX);
+        }
+        return Collections.unmodifiableList(rows);
+    }
+    public record DecimalRow(String label,java.math.BigDecimal value){}
+    public static List<DecimalRow> physical(StatisticsTable table){
+        java.util.Map<String,java.math.BigDecimal> m=table.decimalStatistics();
+        String[][] prefix={{"x̄","meanX"},{"Σx","sumX"},{"Σx²","sumX2"},{"σ²x","sigma2X"},{"σx","sigmaX"},
+            {"s²x","s2X"},{"sx","sx"},{"n","n"}};
+        String[][] tail=table.paired?new String[][]{{"ȳ","meanY"},{"Σy","sumY"},{"Σy²","sumY2"},{"σ²y","sigma2Y"},
+            {"σy","sigmaY"},{"s²y","s2Y"},{"sy","sy"},{"Σxy","sumXY"},{"Σx³","sumX3"},{"Σx²y","sumX2Y"},
+            {"Σx⁴","sumX4"},{"min(x)","minX"},{"max(x)","maxX"},{"min(y)","minY"},{"max(y)","maxY"}}:
+            new String[][]{{"min(x)","minX"},{"Q1","Q1"},{"Med","Med"},{"Q3","Q3"},{"max(x)","maxX"}};
+        List<DecimalRow> rows=new ArrayList<>();
+        for(String[][] list:new String[][][]{prefix,tail})for(String[] pair:list){
+            java.math.BigDecimal value=m.get(pair[1]);
+            if(value!=null)rows.add(new DecimalRow(pair[0],value));
         }
         return Collections.unmodifiableList(rows);
     }

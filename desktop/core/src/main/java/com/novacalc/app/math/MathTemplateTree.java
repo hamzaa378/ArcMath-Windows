@@ -66,11 +66,11 @@ public final class MathTemplateTree {
         List<Template> templates=new ArrayList<>();
         String[] names={"sqrt","cbrt","mixed","intg","diff","sigma","logab","root","nroot","abs",
             "sin","cos","tan","sinh","cosh","tanh","asin","acos","atan",
-            "asinh","acosh","atanh","ln","log","exp"};
+            "asinh","acosh","atanh","ln","log","exp","pow10"};
         for(int i=0;i<n;i++){
             for(String name:names){
                 if(!expression.startsWith(name+"(",i)||
-                    (i>0&&(Character.isLetterOrDigit(expression.charAt(i-1))||expression.charAt(i-1)=='_')))
+                    (i>0&&(Character.isLetter(expression.charAt(i-1))||expression.charAt(i-1)=='_')))
                     continue;
                 int open=i+name.length(),close=mate[open];if(close<0)continue;
                 int[][] args=slots(expression,open,close,mate);
@@ -148,6 +148,10 @@ public final class MathTemplateTree {
                 }
                 if(stacked&&direction.equals("UP")&&j==(t.kind==Kind.MIXED?2:1)&&caret>=s[0]&&caret<=s[1]){
                     int[] target=t.slots[j-1];return target[0]+Math.min(caret-s[0],target[1]-target[0]);
+                }
+                if((t.kind==Kind.INTEGRAL||t.kind==Kind.SUMMATION)&&t.slots.length==3&&caret>=s[0]&&caret<=s[1]){
+                    if(direction.equals("DOWN")&&(j==0||j==2))return t.slots[1][0];
+                    if(direction.equals("UP")&&(j==0||j==1))return t.slots[2][0];
                 }
                 if(t.kind==Kind.POWER&&t.slots.length==2){
                     if(direction.equals("UP")&&j==0&&caret>=s[0]&&caret<=s[1])return t.slots[1][0];

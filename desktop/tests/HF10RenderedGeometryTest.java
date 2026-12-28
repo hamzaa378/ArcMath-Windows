@@ -30,7 +30,7 @@ public final class HF10RenderedGeometryTest {
         }}
         p.setSize(420,875);m.selectMode("Base-N");HardwareModeSession b=new HardwareModeSession(m,new DesktopModeService(m));for(String k:new String[]{"1","0","EXE","FORMAT","FORMAT"})b.press(k);p.setHardwareView(b.view());
         for(float scale:new float[]{1f,1.25f,1.4f}){p.setTypeScale(scale);BufferedImage image=render(p);ok(dark(image,345,172,31,30)>20&&dark(image,345,210,31,30)>20,"both binary rows painted at type scale "+scale);}
-        p.setTypeScale(1);p.clearHardwareView();m.switchCalculatorProfile(CalculatorProfile.ES);p.refreshProfile();m.setInput("2+3");m.evaluate();ok(dark(render(p),38,165,35,35)>10,"ES result policy unchanged");
+        p.setTypeScale(1);p.clearHardwareView();m.switchCalculatorProfile(CalculatorProfile.ES);p.refreshProfile();m.setInput("2+3");m.evaluate();ok(dark(render(p),340,208,38,31)>10,"ES original result right-aligned");
         m.switchCalculatorProfile(CalculatorProfile.ENHANCED);p.refreshProfile();m.setInput("2+3");m.evaluate();ok(dark(render(p),38,165,35,35)>10,"Advanced result policy unchanged");
         System.out.println("PASS: "+n+" HF10 rendered geometry assertions");
     }

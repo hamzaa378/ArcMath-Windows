@@ -60,7 +60,9 @@ public final class StudioSkinTest {
                     actions.clear();click(face,key.x+key.w/2.0,key.y+key.h/2.0);
                     ok(actions.size()==1&&actions.get(0).equals(key.action),type+" "+size+" "+key.action);
                 }
-                actions.clear();click(face,216,317);ok(actions.equals(java.util.List.of("OK")),type+" pad center");
+                // Original ES PLUS 2nd edition has a four-direction REPLAY pad,
+                // unlike the CW OK-centered selector and Advanced workspace.
+                actions.clear();click(face,216,317);ok(actions.equals(type==CalculatorProfile.ES?java.util.List.of():java.util.List.of("OK")),type+" pad center");
                 actions.clear();click(face,260,318);ok(actions.equals(java.util.List.of("RIGHT")),type+" pad right");
             }
             model.setInput("2+3");model.evaluate();

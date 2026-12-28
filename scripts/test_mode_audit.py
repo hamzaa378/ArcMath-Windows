@@ -10,7 +10,7 @@ p = argparse.ArgumentParser(description=__doc__)
 p.add_argument("--previous", type=Path)
 p.add_argument("--screenshots", type=Path)
 args = p.parse_args()
-jar = root / "desktop/dist/ArcMathStudio-Desktop-v4.26.22.jar"
+jar = root / f"desktop/dist/ArcMathStudio-Desktop-v{(root / 'VERSION').read_text().strip()}.jar"
 sources = root / "desktop/tests"
 test_names = ["StudioHardwareUseTest", "DisplayAndArtworkAudit", "ModeInputOutputAudit", "PhysicalLcdParityAudit", "RegisterLcdAudit", "ReleaseEquivalenceFixTest", "PhysicalMenuParityAudit"]
 if not jar.is_file():

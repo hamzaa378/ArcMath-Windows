@@ -67,6 +67,7 @@ final class CatalogFormWorkflow {
     Stage stage(){return stage;}
     boolean closed(){return stage==Stage.CLOSED;}
     boolean editingFunction(){return insideFunction&&stage==Stage.FIELDS;}
+    boolean editingScalar(){return stage==Stage.FIELDS&&(insideFunction||action.startsWith("EDIT_VAR:"));}
     boolean editingF(){return action.equals("DEFINE_F");}
     boolean committedFunction(){
         return stage==Stage.RESULT&&(action.equals("DEFINE_F")||action.equals("DEFINE_G"));
@@ -91,8 +92,26 @@ final class CatalogFormWorkflow {
         String old=fields[field];
         if(replaceInitial){old="";caret=0;}
         caret=Math.max(0,Math.min(caret,old.length()));
+        var edit=PhysicalFieldFraction.catalog(model,old,caret,text);
+        if(edit!=null){fields[field]=edit.source();caret=edit.caret();replaceInitial=false;return;}
         fields[field]=old.substring(0,caret)+text+old.substring(caret);
         caret+=text.length();replaceInitial=false;
+    }
+    boolean catalogAction(String command){
+        if(!editingScalar()||model.enhanced())return false;
+        if(command.startsWith("INSERT:")){insert(command.substring(7));return true;}
+        if(command.startsWith("CONVERT:")){
+            String[] parts=command.substring(8).split(":");
+            String source=replaceInitial?"":fields[field];
+            setField(field,com.novacalc.app.math.CwCatalogData.applyExpression(Integer.parseInt(parts[0]),Integer.parseInt(parts[1]),source));
+            return true;
+        }
+        String token=switch(command){
+            case "DERIVATIVE" -> "diff(";case "INTEGRAL" -> "intg(";case "SUMMATION" -> "sigma(";
+            case "ROUND_OFF" -> "rnd(";case "RANDOM_INTEGER" -> "ranint(";default -> null;
+        };
+        if(token!=null){insert(token);return true;}
+        return false;
     }
     void press(String key){
         notice="";
@@ -123,7 +142,10 @@ final class CatalogFormWorkflow {
             return;
         }
         if(stage!=Stage.FIELDS)return;
+        var fractionEdit=PhysicalFieldFraction.edit(model,replaceInitial?"":fields[field],replaceInitial?0:caret,key);
+        if(fractionEdit!=null){fields[field]=fractionEdit.source();caret=fractionEdit.caret();replaceInitial=false;return;}
         switch(key){
+            case "PAGE_UP":case "PAGE_DOWN":caret=key.equals("PAGE_DOWN")?fields[field].length():0;replaceInitial=false;return;
             case "UP":field=Math.max(0,field-1);caret=fields[field].length();replaceInitial=false;return;
             case "DOWN":field=Math.min(fields.length-1,field+1);caret=fields[field].length();replaceInitial=false;return;
             case "LEFT":
@@ -140,11 +162,11 @@ final class CatalogFormWorkflow {
                 else finish();return;
             default:break;
         }
-        if(editingFunction()&&("SHIFT".equals(key)||"ALPHA".equals(key))){model.press(key);return;}
+        if(editingScalar()&&("SHIFT".equals(key)||"ALPHA".equals(key))){model.press(key);return;}
         String token;
-        if(editingFunction()&&model.shift()){
-            model.press("SHIFT");token=com.novacalc.app.math.PhysicalKeyMap.shiftToken(model.cwLayout(),key);
-        }else token=token(key);
+        if(editingScalar()&&model.shift()){
+            String fixed=PhysicalFieldFraction.fixedKey(model,key,true);model.press("SHIFT");token=fixed!=null?fixed:com.novacalc.app.math.PhysicalKeyMap.shiftToken(model.cwLayout(),key);
+        }else {String fraction=PhysicalFieldFraction.linearKey(model,key);token=fraction!=null?fraction:token(key);}
         if(token==null)return;
         if(replaceInitial){fields[field]="";caret=0;}
         insert(token);
@@ -155,7 +177,7 @@ final class CatalogFormWorkflow {
             case "×":return "*";case "÷":case "a b/c":return "/";case "−":case "(-)":return "-";
             case "x²":return "^2";case "xʸ":return "^";
             case "√":return "sqrt(";case "Ans":return "ans";case "π":return "π";
-            case "sin":case "cos":case "tan":case "ln":case "log":return key+"(";
+            case "sin":case "cos":case "tan":case "ln":case "log":return key+"(";case "×10ˣ":return "E";
             default:return key.length()==1&&"0123456789.-+*/^(),xyfgr".contains(key)?key:null;
         }
     }
@@ -164,7 +186,7 @@ final class CatalogFormWorkflow {
         Map<String,String> functions=new HashMap<>();
         if(!model.tableF.isBlank())functions.put("f",model.tableF);
         if(!model.tableG.isBlank())functions.put("g",model.tableG);
-        Complex result=Expression.eval(source,model.angle(),variables,functions);
+        Complex result=model.enhanced()?Expression.eval(source,model.angle(),variables,functions):Expression.evalPhysical(source,model.angle(),variables,functions,true,!model.cwLayout(),model.format());
         if(!result.finite()||Math.abs(result.im)>1e-10)throw new IllegalArgumentException("Finite real value required");
         return result.re;
     }
@@ -189,8 +211,8 @@ final class CatalogFormWorkflow {
     }
     private void finish(){
         if(action.startsWith("EDIT_VAR:")){
-            Complex result=Expression.eval(fields[0],model.angle(),model.variables(),model.activeFunctionDefinitions());
-            model.storeVariable(action.substring(9),model.physicalNumericValue(result));
+            Complex result=model.enhanced()?Expression.eval(fields[0],model.angle(),model.variables(),model.activeFunctionDefinitions()):Expression.evalPhysical(fields[0],model.angle(),model.variables(),model.activeFunctionDefinitions(),!model.mode().equals("Complex")&&!model.mode().equals("CMPLX"),!model.cwLayout(),model.format());
+            model.storeVariableExact(action.substring(9),model.physicalNumericValue(result),model.exactVariableResult(fields[0],result));
             stage=Stage.CLOSED;return;
         }
         switch(action){

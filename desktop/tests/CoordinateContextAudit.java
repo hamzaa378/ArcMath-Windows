@@ -37,14 +37,14 @@ public class CoordinateContextAudit {
     var a=ModeInputOutputAudit.cw("Matrix");
     cap(a,"CATALOG");
     demand(a.hardwareSession().view().lines[0].equals("Matrix")&&a.hardwareSession().view().lines[1].equals("Func Analysis"),"correct groups");
-    row(a,1);row(a,0);cap(a,"x","x²","SHIFT",")","3",")","EXE");
+    row(a,1);row(a,0);cap(a,"x","x²","RIGHT","3","EXE");
     near(6,a.model().answer().re);
     cap(a,"AC","CATALOG");row(a,4);row(a,4);cap(a,"2","SHIFT",")","9","0",")","EXE");
     near(0,a.model().variable("x").re);near(2,a.model().variable("y").re);
   });
   test("CW Ratio coefficient catalog insertion/cancel and variable recall while typing",()->{
     var a=ModeInputOutputAudit.cw("Ratio");row(a,0);a.model().storeVariable("A",Complex.real(7));
-    cap(a,"2","+","CATALOG","RIGHT","BACK","BACK","VARIABLE","RIGHT","EXE","EXE");
+    cap(a,"2","+","CATALOG","RIGHT","BACK","BACK","VARIABLE","EXE","EXE","EXE");
     var g=a.hardwareSession().androidFlow().grid();
     demand(g!=null,"coefficient grid retained");
     near(9,Expression.eval(g.text(0,0),a.model().angle(),a.model().variables()).re);

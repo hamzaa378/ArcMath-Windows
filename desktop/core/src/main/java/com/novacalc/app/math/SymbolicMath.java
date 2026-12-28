@@ -185,20 +185,46 @@ public final class SymbolicMath {
             double x=e.getValue().decimal();Term t=e.getKey();
             v+=x*(t.kind==0?1:t.kind==1?Math.PI:Math.sqrt(t.radicand));
         }return v;}
+        String displayPhysical(boolean mixed){
+            boolean hasSurd=pieces.keySet().stream().anyMatch(t->t.kind==2);
+            if(!hasSurd)return display(mixed);
+            // Both target manuals: up to two terms; each reduced a√b/c
+            // has |a|<100, b<1000, c<100. Integer second term counts too.
+            if(pieces.size()>2)throw new Unsupported();
+            for(Map.Entry<Term,Rational> e:pieces.entrySet()){
+                Term t=e.getKey();Rational r=e.getValue();
+                if(t.kind==1||t.kind==2&&(t.radicand<=1||t.radicand>=1000)||
+                    r.n.abs().compareTo(BigInteger.valueOf(100))>=0||r.d.compareTo(BigInteger.valueOf(100))>=0)
+                    throw new Unsupported();
+            }
+            // The manuals' two-surd examples put the larger radicand first.
+            java.util.List<Map.Entry<Term,Rational>> terms=new java.util.ArrayList<>(pieces.entrySet());
+            terms.sort((a,b)->{int cmp=Integer.compare(a.getKey().kind,b.getKey().kind);return cmp!=0?cmp:Integer.compare(b.getKey().radicand,a.getKey().radicand);});
+            StringBuilder out=new StringBuilder();
+            for(Map.Entry<Term,Rational> item:terms){
+                Rational r=item.getValue();Term t=item.getKey();
+                if(out.length()!=0)out.append(r.n.signum()<0?"−":"+");else if(r.n.signum()<0)out.append('−');
+                Rational magnitude=new Rational(r.n.abs(),r.d);
+                if(t.kind==0){out.append(magnitude);continue;}
+                if(!magnitude.n.equals(BigInteger.ONE))out.append(magnitude.n);
+                out.append("√").append(t.radicand);
+                if(!magnitude.d.equals(BigInteger.ONE))out.append('/').append(magnitude.d);
+            }
+            return out.toString();
+        }
         String display(boolean mixed){
             if(pieces.isEmpty())return "0";
             if(pieces.size()==1&&pieces.firstKey().kind==0){
                 Rational r=pieces.firstEntry().getValue();
-                String s=r.toString();
-                if(mixed&&r.d.compareTo(BigInteger.ONE)>0&&r.n.abs().compareTo(r.d)>0){
+                String improper=r.toString(),mixedText=improper;
+                if(r.d.compareTo(BigInteger.ONE)>0&&r.n.abs().compareTo(r.d)>0){
                     BigInteger[] qr=r.n.abs().divideAndRemainder(r.d);
-                    if(qr[1].signum()!=0)s=(r.n.signum()<0?"−":"")+qr[0]+" "+qr[1]+"/"+r.d;
+                    if(qr[1].signum()!=0)mixedText=(r.n.signum()<0?"−":"")+qr[0]+" "+qr[1]+"/"+r.d;
                 }
-                // The physical calculator has a bounded fractional result
-                // display, including mixed-number integer and separator
-                // fields. Test the final form, not only the improper form.
-                if(s.length()>10)throw new Unsupported();
-                return s;
+                // Casio's limit is the mixed-number digit/separator count
+                // even when displaying an improper fraction (manual 123457/123456).
+                if(r.d.compareTo(BigInteger.ONE)>0&&mixedText.length()>10)throw new Unsupported();
+                return mixed?mixedText:improper;
             }
             StringBuilder out=new StringBuilder();
             for(Map.Entry<Term,Rational> e:pieces.entrySet()){
@@ -546,12 +572,20 @@ public final class SymbolicMath {
      * No entire-expression string parser is called for MathI exact output.
      */
     public static String format(MathIODocument document,Expression.Angle angle,double expected,boolean mixed){
+        return formatInternal(document,angle,expected,mixed,false);
+    }
+    public static String formatPhysical(MathIODocument document,Expression.Angle angle,double expected,boolean mixed){
+        return formatInternal(document,angle,expected,mixed,true);
+    }
+    private static String formatInternal(MathIODocument document,Expression.Angle angle,double expected,boolean mixed,boolean physical){
         if(document==null||!Double.isFinite(expected))return null;
         try{
-            Value exact=exactNode(document.root(),angle);
+            if(document.sourceText().contains(LinearFractionInput.SEPARATOR))
+                document=MathIODocument.parse(LinearFractionInput.normalize(document.sourceText()));
+            Value exact=exactNode(document.root(),angle,physical);
             if(!Double.isFinite(exact.decimal())||
                Math.abs(exact.decimal()-expected)>1e-10*Math.max(1,Math.abs(expected)))return null;
-            return exact.display(mixed);
+            return physical?exact.displayPhysical(mixed):exact.display(mixed);
         }catch(RuntimeException unsupported){
             return null; // no serialized-expression fallback in MathI exact mode
         }
@@ -566,12 +600,15 @@ public final class SymbolicMath {
      * serialization or approximate numeric reconstruction is involved. */
     private static void exactTextTokens(String raw,Expression.Angle angle,
                                         java.util.List<ExactToken> into){
-        java.util.regex.Matcher operation=java.util.regex.Pattern.compile("(?i)npr|ncr").matcher(raw);
+        java.util.regex.Matcher operation=java.util.regex.Pattern.compile("(?i)npr|ncr|[\uE1A0-\uE1A2]").matcher(raw);
         int start=0;
         while(operation.find()){
             String left=raw.substring(start,operation.start()).trim();
             if(!left.isEmpty())into.add(new ExactToken(null,exactLiteral(left,angle)));
-            into.add(new ExactToken(operation.group().toLowerCase(java.util.Locale.ROOT),null));
+            String symbol=operation.group().toLowerCase(java.util.Locale.ROOT);
+            if(symbol.length()==1&&PhysicalPowerToken.isToken(symbol.charAt(0)))
+                into.add(new ExactToken("owned-power",constant(new Rational(PhysicalPowerToken.exponent(symbol.charAt(0)),1))));
+            else into.add(new ExactToken(symbol,null));
             start=operation.end();
         }
         String last=raw.substring(start).trim();
@@ -583,7 +620,7 @@ public final class SymbolicMath {
         if(parser.pos!=parser.text.length())throw new Unsupported();
         return result;
     }
-    private static Value exactNode(MathIODocument.Node node,Expression.Angle angle){
+    private static Value exactNode(MathIODocument.Node node,Expression.Angle angle,boolean physical){
         if(node.type==MathIODocument.Type.TEXT){
             java.util.ArrayList<ExactToken> tokens=new java.util.ArrayList<>();
             exactTextTokens(node.literal,angle,tokens);
@@ -591,7 +628,7 @@ public final class SymbolicMath {
         }
         if(node.type==MathIODocument.Type.GROUP){
             if(node.children.size()!=1)throw new Unsupported();
-            return exactNode(node.children.get(0),angle);
+            return exactNode(node.children.get(0),angle,physical);
         }
         if(node.type==MathIODocument.Type.SEQUENCE){
             java.util.ArrayList<ExactToken> tokens=new java.util.ArrayList<>();
@@ -602,9 +639,10 @@ public final class SymbolicMath {
                     tokens.add(new ExactToken(child.literal,null));
                 }else if(child.type==MathIODocument.Type.TEMPLATE&&
                         child.templateKind==MathTemplateTree.Kind.POWER&&child.children.size()==1){
-                    tokens.add(new ExactToken("^",null));
-                    tokens.add(new ExactToken(null,exactNode(child.children.get(0),angle)));
-                }else tokens.add(new ExactToken(null,exactNode(child,angle)));
+                    Value exponent=exactNode(child.children.get(0),angle,physical);
+                    if(physical)tokens.add(new ExactToken("owned-power",exponent));
+                    else {tokens.add(new ExactToken("^",null));tokens.add(new ExactToken(null,exponent));}
+                }else tokens.add(new ExactToken(null,exactNode(child,angle,physical)));
             }
             return new ExactInfix(tokens).evaluate();
         }
@@ -614,18 +652,18 @@ public final class SymbolicMath {
             switch(node.templateKind){
                 case FRACTION:
                     if(node.children.size()!=2)throw new Unsupported();
-                    return exactNode(node.children.get(0),angle).divide(exactNode(node.children.get(1),angle));
+                    return exactNode(node.children.get(0),angle,physical).divide(exactNode(node.children.get(1),angle,physical));
                 case POWER:
                     if(node.children.size()!=2)throw new Unsupported();
-                    return rationalPower(exactNode(node.children.get(0),angle),
-                        exactNode(node.children.get(1),angle).rational());
+                    return rationalPower(exactNode(node.children.get(0),angle,physical),
+                        exactNode(node.children.get(1),angle,physical).rational());
                 case MIXED:{
                     if(node.children.size()!=3)throw new Unsupported();
-                    Rational w=exactNode(node.children.get(0),angle).rational();
-                    Rational n=exactNode(node.children.get(1),angle).rational();
-                    Rational d=exactNode(node.children.get(2),angle).rational();
+                    Rational w=exactNode(node.children.get(0),angle,physical).rational();
+                    Rational n=exactNode(node.children.get(1),angle,physical).rational();
+                    Rational d=exactNode(node.children.get(2),angle,physical).rational();
                     if(!w.integer()||!n.integer()||!d.integer()||n.n.signum()<0||
-                       d.n.signum()<=0||n.n.compareTo(d.n)>=0)throw new Unsupported();
+                       d.n.signum()<=0)throw new Unsupported();
                     Rational fraction=n.div(d);
                     return constant(w.n.signum()<0?w.add(fraction.neg()):w.add(fraction));
                 }
@@ -635,7 +673,7 @@ public final class SymbolicMath {
         String heading=node.punctuation.length==0?"":node.punctuation[0];
         String name=heading.endsWith("(")?heading.substring(0,heading.length()-1):heading;
         if(node.children.size()==1){
-            Value argument=exactNode(node.children.get(0),angle);
+            Value argument=exactNode(node.children.get(0),angle,physical);
             switch(name){
                 case "sqrt":return squareRoot(argument);
                 case "sin":case "cos":case "tan":return standardTrig(name,argument,angle);
@@ -656,18 +694,19 @@ public final class SymbolicMath {
                 case "floor":case "ceil":case "trunc":case "round":case "frac":case "sign":
                     return exactRealFunction(name,argument);
                 case "exp":if(argument.rational().zero())return constant(ONE);throw new Unsupported();
+                case "pow10":return rationalPower(constant(new Rational(10,1)),argument.rational());
                 default:throw new Unsupported();
             }
         }
         if(node.children.size()==2){
-            Value first=exactNode(node.children.get(0),angle);
-            Value second=exactNode(node.children.get(1),angle);
+            Value first=exactNode(node.children.get(0),angle,physical);
+            Value second=exactNode(node.children.get(1),angle,physical);
             if(name.equals("nroot")||name.equals("root")){
                 Rational degree=first.rational();
                 if(!degree.integer())throw new Unsupported();
                 return degree.n.intValueExact()==2?squareRoot(second):integerRoot(second,degree.n.intValueExact());
             }
-            if(name.equals("logab"))return constant(exactLog(first,second));
+            if(name.equals("logab")||name.equals("log"))return constant(exactLog(first,second));
             if(name.equals("logb"))return constant(exactLog(second,first));
             if(name.equals("pow"))return rationalPower(first,second.rational());
             if(name.equals("gcd")||name.equals("lcm")||name.equals("mod")){
@@ -719,19 +758,25 @@ public final class SymbolicMath {
             else return a;
         }}
         Value implicit(){Value a=unary();
-            while(at<tokens.size()&&tokens.get(at).value!=null)a=a.times(unary());
+            while(at<tokens.size()&&tokens.get(at).value!=null&&tokens.get(at).symbol==null)a=a.times(unary());
             return a;
         }
         Value unary(){if(take("+"))return unary();if(take("-")||take("−"))return unary().neg();return power();}
         Value power(){Value a=postfix();if(take("^"))return rationalPower(a,unary().rational());return a;}
         Value postfix(){Value a=atom();for(;;){
-            if(take("!"))a=exactFactorial(a);
+            if(at<tokens.size()&&"owned-power".equals(tokens.get(at).symbol))a=rationalPower(a,tokens.get(at++).value.rational());
+            else if(take("!"))a=exactFactorial(a);
             else if(take("%"))a=a.times(constant(new Rational(1,100)));
             else return a;
         }}
-        Value atom(){if(at>=tokens.size()||tokens.get(at).value==null)throw new Unsupported();return tokens.get(at++).value;}
+        Value atom(){if(at>=tokens.size()||tokens.get(at).value==null||tokens.get(at).symbol!=null)throw new Unsupported();return tokens.get(at++).value;}
     }
 
+    public static String formatPhysical(String expression,Expression.Angle angle,double expected,boolean mixed){
+        if(expression==null||expression.length()>256||!Double.isFinite(expected))return null;
+        try{return formatPhysical(MathIODocument.parse(expression),angle,expected,mixed);}
+        catch(RuntimeException unsupported){return null;}
+    }
     /** Returns a verified exact form, or null when exactness cannot be proved. */
     public static String format(String expression,Expression.Angle angle,double expected,boolean mixed){
         if(expression==null||expression.length()>256||!Double.isFinite(expected))return null;

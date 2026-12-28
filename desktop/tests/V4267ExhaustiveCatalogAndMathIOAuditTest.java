@@ -21,6 +21,10 @@ public final class V4267ExhaustiveCatalogAndMathIOAuditTest {
         if(action.startsWith("CAT_CONVERT:"))return "CONVERT:"+action.substring(12);
         return action;
     }
+    private static CatalogModel.Item reference(DesktopModel m){
+        CatalogModel.Item n=CatalogModel.root(m.mode(),m.cwLayout(),false);
+        return m.calculatorProfile()==CalculatorProfile.CW?CatalogModel.physicalView(n,m.naturalInput(),Set.of("Calculate","Statistics","Matrix","Vector").contains(m.mode())):n;
+    }
     private static int leaves(CatalogModel.Item n){
         if(!n.isGroup())return 1;
         int sum=0;for(CatalogModel.Item c:n.children)sum+=leaves(c);return sum;
@@ -35,12 +39,12 @@ public final class V4267ExhaustiveCatalogAndMathIOAuditTest {
         final List<String> actions=new ArrayList<>();
         DeviceMenuController menu=new DeviceMenuController(m,actions::add);
         menu.catalog(false);
-        CatalogModel.Item reference=CatalogModel.root(m.mode(),m.cwLayout(),false);
+        CatalogModel.Item reference=reference(m);
         for(int depth=0;depth<path.size();depth++){
             check(menu.isOpen(),"Catalog remains open for path " + path);
             CatalogModel.Item next=reference.child(path.get(depth));
-            check(Arrays.equals(menu.view().entries,reference.entries()),"Android menu order "+reference.label);
-            check(menu.view().children[path.get(depth)]==next.isGroup(),"Android child indicator "+next.label);
+            check(Arrays.equals(menu.view().entries,reference.entries()),"Profile menu order "+reference.label);
+            check(menu.view().children[path.get(depth)]==next.isGroup(),"Profile child indicator "+next.label);
             menu.choose(path.get(depth));reference=next;
         }
         check(!menu.isOpen(),"Catalog leaf closes after selection "+node.label);
@@ -54,7 +58,7 @@ public final class V4267ExhaustiveCatalogAndMathIOAuditTest {
             DesktopModel m=new DesktopModel();m.switchCalculatorProfile(CalculatorProfile.CW);
             MathIOEditingSession source=new MathIOEditingSession();
             switch(token){
-                case "10^(":source.tenPower();break;
+                case "10^(":source.insertTemplate("pow10()",6);break;
                 case "logab(":source.insertTemplate("logab(,)",6);break;
                 case "root(":case "nroot(":source.insertTemplate("nroot(,)",6);break;
                 case "sqrt(":source.insertTemplate("sqrt()",5);break;
@@ -108,7 +112,7 @@ public final class V4267ExhaustiveCatalogAndMathIOAuditTest {
             for(String mode:MODES){
                 if(!Arrays.asList(model.modes()).contains(mode))continue;
                 model.selectMode(mode);
-                CatalogModel.Item root=CatalogModel.root(mode,cw,false);
+                CatalogModel.Item root=reference(model);
                 check(root.isGroup()||root.children.isEmpty(),"Catalog root type "+mode);
                 if(root.children.isEmpty())continue;
                 walk(model,root,new ArrayList<>());
@@ -117,7 +121,7 @@ public final class V4267ExhaustiveCatalogAndMathIOAuditTest {
         }
         templates();conversions();
         System.out.println("PASS: "+assertions+" assertions; "+leafChecks+
-            " Android CatalogModel leaves traversed in Desktop menu; 7 MathIO tokens, 3 calculus templates, "+
+            " Profile-filtered CatalogModel leaves traversed in Desktop menu; 7 MathIO tokens, 3 calculus templates, "+
             CwCatalogData.totalConversions()+" conversions and "+CwCatalogData.totalConstants()+" constants audited");
     }
 }

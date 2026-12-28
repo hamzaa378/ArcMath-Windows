@@ -1,8 +1,12 @@
 package com.novacalc.desktop;
+import com.novacalc.app.math.PhysicalPowerToken;
+import com.novacalc.app.math.CwScientificToken;
+import com.novacalc.app.math.EngineeringSymbols;
 import java.util.Locale;
 
 import com.novacalc.app.math.Complex;
 import com.novacalc.app.math.PhysicalKeyMap;
+import com.novacalc.app.math.SexagesimalMath;
 import com.novacalc.app.math.Expression;
 import com.novacalc.app.math.DisplayFormat;
 import com.novacalc.app.math.StatisticsResultLayout;
@@ -45,6 +49,7 @@ public final class HardwareModeSession {
     private boolean statFrequency;
     private String statRegression = "LINEAR";
     private String statDraft = "";
+    private int statDraftCaret;
     private boolean statTyping;
     private final List<String> statLabels = new ArrayList<>();
     private final List<String> statValues = new ArrayList<>();
@@ -111,6 +116,13 @@ public final class HardwareModeSession {
             default:return Screen.ANDROID_EXPRESSION;
         }
     }
+    boolean jumpEditor(boolean end){
+        if(!model.cwLayout()||model.enhanced())return false;
+        if(androidFlow!=null)return androidFlow.jumpEditor(end);
+        if(screen==Screen.STAT_GRID&&statTyping){statDraftCaret=end?statDraft.length():0;return true;}
+        if(screen==Screen.STAT_CALC&&statCalcResult.isEmpty()&&!statCalcInput.isEmpty()){statCalcCaret=end?statCalcInput.length():0;return true;}
+        return false;
+    }
     AndroidModeFlow androidFlow(){return androidFlow;}
     void inputOutputChanged(int prior,int current){if(androidFlow!=null)androidFlow.inputOutputChanged(prior,current);}
     void synchronizeDefinedFunctions(boolean changedF){
@@ -141,6 +153,8 @@ public final class HardwareModeSession {
     public boolean touchTableHeader(int visibleColumn){
         return androidFlow!=null&&androidFlow.touchTableHeader(visibleColumn);
     }
+    public boolean touchSolverInitial(int index){return androidFlow!=null&&androidFlow.touchSolverInitial(index);}
+    public boolean touchDistributionParameter(int index){return androidFlow!=null&&androidFlow.touchDistributionParameter(index);}
     public boolean touchTableCell(int row,int column){
         return androidFlow!=null&&androidFlow.touchTableCell(row,column);
     }
@@ -175,7 +189,10 @@ public final class HardwareModeSession {
             StringBuilder full=new StringBuilder(mode).append(" • ").append(statCaption).append('\n');
             if(statistics!=null){
                 try{
-                    for(StatisticsResultLayout.Row r:StatisticsResultLayout.cw(statistics.summary(),statistics.paired))
+                    if(!model.enhanced()){
+                        for(var r:StatisticsResultLayout.physical(statistics))
+                            full.append(r.label()).append(" = ").append(formatStatResult(r.value())).append('\n');
+                    }else for(StatisticsResultLayout.Row r:StatisticsResultLayout.cw(statistics.summary(),statistics.paired))
                         full.append(r.label).append(" = ").append(model.format().format(r.value)).append('\n');
                     if(statistics.paired){
                         full.append("\nRegression ").append(statRegression).append('\n');
@@ -213,7 +230,7 @@ public final class HardwareModeSession {
         // On ES, changing the model of a paired regression keeps the same X/Y data.
         if(statistics==null||statistics.paired!=paired||statistics.frequency!=statFrequency)
             statistics=newStatisticsTable(paired,statFrequency);
-        statDraft="";statTyping=false;selection=0;screen=Screen.STAT_GRID;notice="";
+        statDraft="";statDraftCaret=0;statTyping=false;selection=0;screen=Screen.STAT_GRID;notice="";
     }
     private void enterStatisticsCalc(){
         if(statistics==null)throw new IllegalStateException("Enter STAT data first");
@@ -225,11 +242,13 @@ public final class HardwareModeSession {
     private void insertStatCalc(String token){
         if(token==null||token.isEmpty())return;
         if(!statCalcResult.isEmpty()){
-            boolean continuation=token.matches("[+*/^%-].*")||java.util.Set.of("!","→t","ŷ","x̂","x̂₁","x̂₂").contains(token);
+            boolean continuation=token.length()==1&&(CwScientificToken.isConversion(token.charAt(0))||EngineeringSymbols.isToken(token.charAt(0))||PhysicalPowerToken.isToken(token.charAt(0)))||token.matches("[+*/^%-].*")||java.util.Set.of("!","→t","ŷ","x̂","x̂₁","x̂₂").contains(token);
             statCalcInput=continuation?"ans":"";
             statCalcCaret=statCalcInput.length();
             statCalcResult="";
         }
+        var edit=PhysicalFieldFraction.catalog(model,statCalcInput,statCalcCaret,token);
+        if(edit!=null){if(edit.source().length()<=256){statCalcInput=edit.source();statCalcCaret=edit.caret();}return;}
         if(statCalcInput.length()+token.length()>256)return;
         statCalcInput=statCalcInput.substring(0,statCalcCaret)+token+statCalcInput.substring(statCalcCaret);
         statCalcCaret+=token.length();
@@ -244,7 +263,7 @@ public final class HardwareModeSession {
         statFrequency=model.statFrequencyDefault();
         if(statistics!=null){
             statistics=newStatisticsTable(statistics.paired,statFrequency);
-            statDraft="";statTyping=false;statCalcInput="";statCalcResult="";statCalcCaret=0;
+            statDraft="";statDraftCaret=0;statTyping=false;statCalcInput="";statCalcResult="";statCalcCaret=0;
             screen=Screen.STAT_GRID;selection=0;
         }
     }
@@ -266,7 +285,7 @@ public final class HardwareModeSession {
             statCatalogNode.entries():STAT_CATALOG;
         case STAT_STORE_VARIABLES:{
             String[] menu=new String[CW_STAT_VARIABLES.length];
-            for(int i=0;i<menu.length;i++)menu[i]=CW_STAT_VARIABLES[i]+"="+(physicalStats()?" "+new DisplayFormat().complex(model.variable(CW_STAT_VARIABLES[i])):"");
+            for(int i=0;i<menu.length;i++)menu[i]=CW_STAT_VARIABLES[i]+"="+(physicalStats()?" "+model.formatStoredVariable(CW_STAT_VARIABLES[i],new DisplayFormat()):"");
             return menu;
         }
         case STAT_STORE_ACTION:return statVariableActions;
@@ -290,7 +309,7 @@ public final class HardwareModeSession {
             case STAT_TOOL_DETAIL:selectStatDetail();return;
             case STAT_CONFIRM:
                 if(selection==1){statistics=newStatisticsTable(statistics.paired,statistics.frequency);
-                    statDraft="";statTyping=false;}
+                    statDraft="";statDraftCaret=0;statTyping=false;}
                 screen=Screen.STAT_GRID;selection=0;return;
             case STAT_REGRESSIONS:
                 statRegression=StatisticsTable.REGRESSIONS[selection];
@@ -365,6 +384,7 @@ public final class HardwareModeSession {
     private void openStatisticsCatalog(){
         statCatalogHistory.clear();statCatalogOrigin=screen;
         statCatalogNode=screen==Screen.STAT_GRID?CatalogModel.scalarEditor():CatalogModel.root("Statistics",true,statistics!=null&&statistics.paired,physicalStats()?statRegression:null);
+        if(physicalStats())statCatalogNode=CatalogModel.physicalView(statCatalogNode,PhysicalFieldFraction.natural(model),screen==Screen.STAT_CALC);
         screen=Screen.STAT_CATALOG;selection=0;
     }
     private void selectStatisticsCatalog(){
@@ -390,7 +410,7 @@ public final class HardwareModeSession {
                 String[] parts=action.substring(12).split(":");
                 String converted=CwCatalogData.applyExpression(Integer.parseInt(parts[0]),Integer.parseInt(parts[1]),statDraft);
                 if(converted.length()>44){notice="Cell entry too long";return;}
-                statDraft=converted;statTyping=true;
+                statDraft=converted;statDraftCaret=converted.length();statTyping=true;
             }else{notice="Unavailable in this cell";return;}
             screen=Screen.STAT_GRID;selection=0;
             if(token!=null)insertCatalogText(token);
@@ -436,9 +456,10 @@ public final class HardwareModeSession {
             Double value=statistics.value(statistics.row(),statistics.col());
             if(value==null&&statistics.frequency&&statistics.col()==statistics.columns()-1)value=1.0;
             if(value==null||!Double.isFinite(value))throw new IllegalArgumentException("Selected STAT cell is blank");
-            model.storeVariable(statStoreVariable,Complex.real(value));
+            java.math.BigDecimal exact=statistics.decimalValue(statistics.row(),statistics.col());
+            model.storeVariable(statStoreVariable,exact!=null&&!model.enhanced()?Complex.physicalDecimal(exact,!model.cwLayout()):Complex.real(value));
             notice=statStoreVariable+" = "+model.format().format(value);
-            statTyping=false;statDraft="";screen=Screen.STAT_GRID;selection=0;
+            statTyping=false;statDraft="";statDraftCaret=0;screen=Screen.STAT_GRID;selection=0;
         }catch(RuntimeException ex){notice="ERROR: "+ex.getMessage();}
     }
     private String[] statDetailChoices(){
@@ -497,7 +518,7 @@ public final class HardwareModeSession {
             switch(statToolGroup){
                 case "Edit":
                     if(selection==0){statistics.insertRow();screen=Screen.STAT_GRID;}
-                    else if(!model.cwLayout()){ statistics=newStatisticsTable(statistics.paired,statistics.frequency);statDraft="";statTyping=false;screen=Screen.STAT_GRID;}
+                    else if(!model.cwLayout()){ statistics=newStatisticsTable(statistics.paired,statistics.frequency);statDraft="";statDraftCaret=0;statTyping=false;screen=Screen.STAT_GRID;}
                     else {screen=Screen.STAT_CONFIRM;selection=0;}
                     break;
                 case "Frequency":{
@@ -534,11 +555,12 @@ public final class HardwareModeSession {
         if(!statTyping)return;
         if(statDraft.trim().isEmpty())statistics.clear(statistics.row(),statistics.col());
         else {
-            Complex v=model.physicalNumericValue(model.enhanced()?Expression.eval(statDraft,model.angle(),model.variables(),model.activeFunctionDefinitions()):Expression.evalReal(statDraft,model.angle(),model.variables(),model.activeFunctionDefinitions()));
-            if(!v.finite()||Math.abs(v.im)>1e-10)throw new IllegalArgumentException("STAT requires a finite real value");
-            statistics.set(statistics.row(),statistics.col(),v.re);
+            Complex v=model.physicalNumericValue(model.enhanced()?Expression.eval(statDraft,model.angle(),model.variables(),model.activeFunctionDefinitions()):Expression.evalPhysical(statDraft,model.angle(),model.variables(),model.activeFunctionDefinitions(),true,!model.cwLayout(),model.format()));
+            if(!v.finite()||v.im!=0)throw new IllegalArgumentException("STAT requires a finite real value");
+            if(v.decimalValue()!=null)statistics.setDecimal(statistics.row(),statistics.col(),v.decimalValue());
+            else statistics.set(statistics.row(),statistics.col(),v.re);
         }
-        statDraft="";statTyping=false;
+        statDraft="";statDraftCaret=0;statTyping=false;
     }
     private void showStatsResults(boolean regression){
         try{
@@ -547,20 +569,41 @@ public final class HardwareModeSession {
                 statCaption=regressionIndex>=0?CW_STAT_REGRESSION_RESULTS[regressionIndex].replace(" ",""):
                     "Regression • "+statRegression;
                 statLabels.clear();statValues.clear();
-                double[] coef=statistics.regression(statRegression);
-                statLabels.add("a");statValues.add(model.format().format(coef[0]));
-                statLabels.add("b");statValues.add(model.format().format(coef[1]));
-                if("QUADRATIC".equals(statRegression)){
-                    statLabels.add("c");statValues.add(model.format().format(coef[2]));
-                }else{statLabels.add("r");statValues.add(model.format().format(coef[2]));}
+                if(!model.enhanced()){
+                    var coef=statistics.decimalRegression(statRegression);
+                    String third="QUADRATIC".equals(statRegression)?"c":"r";
+                    for(String label:new String[]{"a","b",third}){
+                        java.math.BigDecimal v=coef.get("reg"+label.toUpperCase(Locale.ROOT));
+                        if(v==null&&!label.equals("r"))throw new IllegalArgumentException("Regression coefficient overflow");
+                        statLabels.add(label);statValues.add(v==null?"Undefined":formatStatResult(v));
+                    }
+                }else{
+                    double[] coef=statistics.regression(statRegression);
+                    statLabels.add("a");statValues.add(formatStatResult(coef[0]));
+                    statLabels.add("b");statValues.add(formatStatResult(coef[1]));
+                    if("QUADRATIC".equals(statRegression)){
+                        statLabels.add("c");statValues.add(formatStatResult(coef[2]));
+                    }else{statLabels.add("r");statValues.add(formatStatResult(coef[2]));}
+                }
             }else{statCaption="";buildStatResults(false);}
             screen=Screen.STAT_RESULTS;selection=0;statResultsOffset=0;lineOffset=0;horizontalOffset=0;notice="";
-        }catch(RuntimeException ex){notice="ERROR: "+ex.getMessage();screen=Screen.STAT_GRID;}
+        }catch(RuntimeException ex){notice="ERROR: "+ex.getMessage();screen=statResultsBack;}
+    }
+    private String formatStatResult(double value){
+        if(Double.isNaN(value))return "Undefined";
+        return model.enhanced()?model.format().format(value):model.format().format(model.physicalNumericValue(Complex.real(value)));
+    }
+    private String formatStatResult(java.math.BigDecimal value){
+        return model.format().format(model.physicalNumericValue(Complex.physicalDecimal(value,!model.cwLayout())));
     }
     private void buildStatResults(boolean ignored){
         statLabels.clear();statValues.clear();
-        for(StatisticsResultLayout.Row r:StatisticsResultLayout.cw(statistics.summary(),statistics.paired)){
-            statLabels.add(r.label);statValues.add(model.format().format(r.value));
+        if(!model.enhanced()){
+            for(var r:StatisticsResultLayout.physical(statistics)){
+                statLabels.add(r.label());statValues.add(formatStatResult(r.value()));
+            }
+        }else for(StatisticsResultLayout.Row r:StatisticsResultLayout.cw(statistics.summary(),statistics.paired)){
+            statLabels.add(r.label);statValues.add(formatStatResult(r.value));
         }
     }
     private void startOperation(int index){
@@ -612,6 +655,7 @@ public final class HardwareModeSession {
         }catch(RuntimeException ex){notice="ERROR: "+ex.getMessage();}
     }
     public void back(){
+        if(isStatistics()&&!model.enhanced()&&notice.startsWith("ERROR:")){notice="";return;}
         if(statForm!=null){
             statForm.press("BACK");
             if(statForm.closed()){statForm=null;screen=Screen.STAT_CALC;}
@@ -649,7 +693,7 @@ public final class HardwareModeSession {
         switch(key){
             case "×":return "*";case "÷":return "/";case "−":case "(-)":return "-";
             case "x²":return "^2";case "xʸ":return "^";case "√":return "sqrt(";
-            case "log□":case "log":return "log(";case "ln":return "ln(";
+            case "log□":return !model.enhanced()&&PhysicalFieldFraction.linear(model)?null:"log(";case "log":return "log(";case "ln":return "ln(";
             case "×10ˣ":return "E";case "a b/c":return "/";
             case "sin":case "cos":case "tan":return key+"(";
             case "π":return "π";case "Ans":return "ans";
@@ -683,6 +727,8 @@ public final class HardwareModeSession {
             model.storeVariable("m",next);
         }catch(ArithmeticException ex){notice="Math ERROR";}
     }
+    boolean editingCatalogScalar(){return statForm!=null&&statForm.editingScalar();}
+    boolean applyCatalogScalarAction(String command){return editingCatalogScalar()&&statForm.catalogAction(command);}
     boolean acceptsCatalogText(){return androidFlow!=null?androidFlow.acceptsCatalogText():isStatistics()&&(screen==Screen.STAT_CALC||screen==Screen.STAT_GRID);}
     public void insertCatalogText(String token){
         if(token==null||token.isEmpty())return;
@@ -690,13 +736,27 @@ public final class HardwareModeSession {
         else if(isStatistics()){
             if(screen==Screen.STAT_CALC)insertStatCalc(token);
             else if(screen==Screen.STAT_GRID){
-                if(!statTyping){statTyping=true;statDraft="";}
-                if(statDraft.length()+token.length()<=44)statDraft+=token;
+                if(!statTyping){statTyping=true;statDraft="";statDraftCaret=0;}
+                var edit=PhysicalFieldFraction.catalog(model,statDraft,statDraftCaret,token);
+                if(edit!=null){if(edit.source().length()<=44){statDraft=edit.source();statDraftCaret=edit.caret();}}
+                else if(statDraft.length()+token.length()<=44){statDraft=statDraft.substring(0,statDraftCaret)+token+statDraft.substring(statDraftCaret);statDraftCaret+=token.length();}
             }
         }
     }
     public void press(String key){
         if(key==null)return;
+        if(isStatistics()&&!model.enhanced()&&notice.startsWith("ERROR:")){
+            if(model.cwLayout()){
+                if(java.util.Set.of("AC","BACK","OK","EXE","=","LEFT").contains(key))notice="";
+            }else if(java.util.Set.of("AC","BACK","LEFT","RIGHT").contains(key)){
+                notice="";
+                if("AC".equals(key)){
+                    if(screen==Screen.STAT_GRID){statDraft="";statDraftCaret=0;statTyping=false;}
+                    if(screen==Screen.STAT_CALC){statCalcInput="";statCalcCaret=0;statCalcResult="";}
+                }
+            }
+            return;
+        }
         notice="";
         try{handle(key);}catch(RuntimeException ex){notice="ERROR: "+ex.getMessage();}
     }
@@ -723,12 +783,17 @@ public final class HardwareModeSession {
         handleStructured(key);
     }
     private String statKeyToken(String key){
-        if(model.shift()){model.press("SHIFT");return PhysicalKeyMap.shiftToken(model.cwLayout(),key);}
+        if(model.shift()){String fixed=PhysicalFieldFraction.fixedKey(model,key,true);model.press("SHIFT");return fixed!=null?fixed:PhysicalKeyMap.shiftToken(model.cwLayout(),key);}
         if(model.alpha()){model.press("ALPHA");return PhysicalKeyMap.alphaToken(key);}
-        return token(key);
+        if(!model.enhanced()&&"°′″".equals(key))return SexagesimalMath.entry();
+        String fraction=PhysicalFieldFraction.linearKey(model,key);
+        return fraction!=null?fraction:token(key);
     }
     private void handleStatistics(String key){
         if(screen==Screen.STAT_CALC){
+            boolean powerFollow=!statCalcResult.isEmpty()&&!model.shift()&&java.util.Set.of("x²","xʸ").contains(key);
+            var fractionEdit=PhysicalFieldFraction.edit(model,statCalcResult.isEmpty()?statCalcInput:powerFollow?"ans":"",statCalcResult.isEmpty()?statCalcCaret:powerFollow?3:0,key);
+            if(fractionEdit!=null){statCalcInput=fractionEdit.source();statCalcCaret=fractionEdit.caret();statCalcResult="";return;}
             if(model.cwLayout()&&"VARIABLE".equals(key)){
                 statVariableOrigin=screen;
                 statVariableActions=statCalcResult.isEmpty()?new String[]{"Recall","Edit"}:new String[]{"Store","Recall","Edit"};
@@ -762,31 +827,53 @@ public final class HardwareModeSession {
                     Map<String,Complex> vars=new LinkedHashMap<>(model.variables());
                     try{vars.putAll(StatisticsExpressions.variables(statistics,statRegression));}
                     catch(IllegalArgumentException missingData){/* Pure arithmetic still works. */}
-                    Complex v;
+                    Complex v;Map<String,Complex> coordinateStores=Map.of();
                     PhysicalCoordinateExpression.Pair coordinate=!model.enhanced()?PhysicalCoordinateExpression.evaluate(statCalcInput,model,vars):null;
                     String suffix=null;
                     for(String candidate:statistics.paired?new String[]{"x̂₁","x̂₂","x̂","ŷ"}:new String[]{"→t"})if(statCalcInput.endsWith(candidate)){suffix=candidate;break;}
-                    if(coordinate!=null)v=Complex.real(coordinate.first());
-                    else if(suffix==null)v=model.enhanced()?Expression.eval(statCalcInput,model.angle(),vars,model.activeFunctionDefinitions()):Expression.evalReal(statCalcInput,model.angle(),vars,model.activeFunctionDefinitions());
+                    if(coordinate!=null)v=coordinate.firstValue();
+                    else if(suffix==null){
+                        if(model.enhanced())v=Expression.eval(statCalcInput,model.angle(),vars,model.activeFunctionDefinitions());
+                        else{
+                            var evaluated=com.novacalc.app.math.MathIOEvaluator.calculateWithCoordinates(com.novacalc.app.math.MathIODocument.parse(statCalcInput),
+                                model.angle(),vars,model.activeFunctionDefinitions(),!model.cwLayout(),model.format());
+                            v=evaluated.value;coordinateStores=evaluated.coordinateStores;
+                        }
+                    }
                     else{
                         String expression=statCalcInput.substring(0,statCalcInput.length()-suffix.length());
-                        Complex argument=model.enhanced()?Expression.eval(expression,model.angle(),vars,model.activeFunctionDefinitions()):Expression.evalReal(expression,model.angle(),vars,model.activeFunctionDefinitions());
+                        Complex argument=model.enhanced()?Expression.eval(expression,model.angle(),vars,model.activeFunctionDefinitions()):Expression.evalPhysical(expression,model.angle(),vars,model.activeFunctionDefinitions(),true,!model.cwLayout(),model.format());
                         if(!argument.finite()||Math.abs(argument.im)>1e-10)throw new IllegalArgumentException("Real estimate argument required");
-                        if(suffix.equals("→t")){
-                            var stats=statistics.summary();
-                            if(!(stats.popSdX>0))throw new IllegalArgumentException("Population SD must be nonzero");
-                            v=Complex.real((argument.re-stats.meanX)/stats.popSdX);
-                        }else if(suffix.equals("ŷ"))v=Complex.real(statistics.estimateY(statRegression,argument.re));
-                        else{
-                            double[] estimates=statistics.estimateX(statRegression,argument.re);
-                            int index=suffix.equals("x̂₂")?1:0;
-                            if(index>=estimates.length)throw new IllegalArgumentException("No second estimated x");
-                            v=Complex.real(estimates[index]);
+                        if(!model.enhanced()){
+                            java.math.BigDecimal arg=argument.decimalValue()!=null?argument.decimalValue():java.math.BigDecimal.valueOf(argument.re);
+                            java.math.BigDecimal value;
+                            if(suffix.equals("→t"))value=statistics.normalizedDecimal(arg);
+                            else if(suffix.equals("ŷ"))value=statistics.estimateYDecimal(statRegression,arg);
+                            else{
+                                java.math.BigDecimal[] estimates=statistics.estimateXDecimal(statRegression,arg);
+                                int index=suffix.equals("x̂₂")?1:0;
+                                if(index>=estimates.length)throw new IllegalArgumentException("No second estimated x");
+                                value=estimates[index];
+                            }
+                            v=Complex.physicalDecimal(value,!model.cwLayout());
+                        }else{
+                            if(suffix.equals("→t")){
+                                var stats=statistics.summary();
+                                if(!(stats.popSdX>0))throw new IllegalArgumentException("Population SD must be nonzero");
+                                v=Complex.real((argument.re-stats.meanX)/stats.popSdX);
+                            }else if(suffix.equals("ŷ"))v=Complex.real(statistics.estimateY(statRegression,argument.re));
+                            else{
+                                double[] estimates=statistics.estimateX(statRegression,argument.re);
+                                int index=suffix.equals("x̂₂")?1:0;
+                                if(index>=estimates.length)throw new IllegalArgumentException("No second estimated x");
+                                v=Complex.real(estimates[index]);
+                            }
                         }
                     }
                     v=model.physicalNumericValue(v);
                     if(coordinate!=null)coordinate.store(model);
-                    statCalcResult=coordinate!=null?coordinate.display(model):model.format().complex(v);
+                    else coordinateStores.forEach(model::storeVariable);
+                    statCalcResult=coordinate!=null?coordinate.display(model):model.formatVariable(v,model.format());
                     if(physicalStats()){
                         if(!statCalcInput.equals(lastStatExpression)){
                             previousStatExpression=lastStatExpression;previousStatAnswer=lastStatAnswer;
@@ -801,9 +888,11 @@ public final class HardwareModeSession {
             return;
         }
         if(screen==Screen.STAT_GRID){
+            var fractionEdit=PhysicalFieldFraction.edit(model,statTyping?statDraft:"",statTyping?statDraftCaret:0,key);
+            if(fractionEdit!=null){statDraft=fractionEdit.source();statDraftCaret=fractionEdit.caret();statTyping=true;return;}
             if("TOOLS".equals(key)){commitStat();screenBeforeTools=screen;screen=Screen.STAT_TOOLS;selection=0;return;}
             if("AC".equals(key)){
-                if(statTyping){statDraft="";statTyping=false;}
+                if(statTyping){statDraft="";statDraftCaret=0;statTyping=false;}
                 else if(!model.cwLayout())enterStatisticsCalc();
                 else {screen=Screen.STAT_OPTIONS;selection=0;}
                 return;
@@ -819,7 +908,7 @@ public final class HardwareModeSession {
                 commitStat();statistics.move(key);return;
             }
             if("DEL".equals(key)){
-                if(statTyping){if(!statDraft.isEmpty())statDraft=statDraft.substring(0,statDraft.length()-1);}
+                if(statTyping){if(statDraftCaret>0){statDraft=statDraft.substring(0,statDraftCaret-1)+statDraft.substring(statDraftCaret);statDraftCaret--;}}
                 else statistics.deleteRow();return;
             }
             if(physicalStats()&&"CATALOG".equals(key)){
@@ -835,8 +924,8 @@ public final class HardwareModeSession {
                 return;
             }
             String t=statKeyToken(key);
-            if(t!=null){if(!statTyping){statTyping=true;statDraft="";}
-                if(statDraft.length()+t.length()<=44)statDraft+=t;}
+            if(t!=null){if(!statTyping){statTyping=true;statDraft="";statDraftCaret=0;}
+                if(statDraft.length()+t.length()<=44){statDraft=statDraft.substring(0,statDraftCaret)+t+statDraft.substring(statDraftCaret);statDraftCaret+=t.length();}}
             return;
         }
         if(screen==Screen.STAT_RESULTS){
@@ -894,6 +983,16 @@ public final class HardwareModeSession {
     }
     private void navigateChoice(String key){
         String[] choices=choices();if(choices.length==0)return;
+        if(physicalStats()&&screen==Screen.STAT_STORE_VARIABLES){
+            if(java.util.Set.of("UP","DOWN","LEFT","RIGHT").contains(key)){
+                selection=CwLcdPolicy.variableMove(selection,key,choices.length);return;
+            }
+            if(key.matches("[0-9.]")&&java.util.Arrays.asList(statVariableActions).contains("Edit")){
+                statStoreVariable=CW_STAT_VARIABLES[selection];
+                statForm=new CatalogFormWorkflow(model,"EDIT_VAR:"+statStoreVariable,statistics,statRegression);
+                statForm.setField(0,key);screen=Screen.STAT_FORM;selection=0;return;
+            }
+        }
         if("AC".equals(key)){
             if(screen==Screen.TYPE&&statistics==null)return;
             if(!model.cwLayout()&&(screen==Screen.STAT_TOOL_DETAIL||screen==Screen.STAT_TOOLS||screen==Screen.TYPE)){screen=screenBeforeTools;selection=0;return;}
@@ -930,12 +1029,19 @@ public final class HardwareModeSession {
     /** The LCD owns this screen. View rows are NOT fed to the scalar expression field. */
     public View view(){
         if(isStatistics())syncEsFrequency();
+        if(isStatistics()&&!model.enhanced()&&notice.startsWith("ERROR:")){
+            String reason=notice.toLowerCase(java.util.Locale.ROOT);
+            String label=reason.matches("(?s).*(syntax|unexpected token|expected|missing|unknown identifier|invalid expression).*")?"Syntax ERROR":"Math ERROR";
+            return new View(label,new String[]{label},0,0,"stat-error",null,false,new boolean[0],false);
+        }
         if(statForm!=null)return statForm.view();
         if(androidFlow!=null){
             View base=androidFlow.view();
             return new View(base.title,base.lines,base.selected,base.horizontalOffset,base.footer,
                 androidFlow.tableView(),screen()==Screen.ANDROID_MENU,androidFlow.menuChildren(),false,
-                androidFlow.stage()==AndroidModeFlow.Stage.RESULT);
+                androidFlow.stage()==AndroidModeFlow.Stage.RESULT,
+                base.title.startsWith("BASE-N • ")?androidFlow.baseHistoryIndex():androidFlow.resultIndex(),
+                base.title.startsWith("BASE-N • ")?androidFlow.baseHistorySize():androidFlow.resultPages().length,androidFlow.polynomialComplexIndicator());
         }
         String title=mode,footer="▲▼ move   EXE select   BACK return";
         List<String> lines=new ArrayList<>();int selected=-1;
@@ -951,7 +1057,7 @@ public final class HardwareModeSession {
                     for(int r=start;r<Math.min(statistics.rows(),start+show);r++){
                         StringBuilder row=new StringBuilder(String.format("%2d",r+1));
                         for(int c=0;c<statistics.columns();c++){
-                            String val=r==statistics.row()&&c==statistics.col()&&statTyping?statDraft+"▏":statistics.text(r,c);
+                            String val=r==statistics.row()&&c==statistics.col()&&statTyping?statDraft.substring(0,statDraftCaret)+"▏"+statDraft.substring(statDraftCaret):statistics.text(r,c);
                             if(val.length()>10)val=val.substring(0,10)+"…";
                             row.append("  ").append(r==statistics.row()&&c==statistics.col()?"["+val+"]":val.isEmpty()?"·":val);
                         }
@@ -1040,11 +1146,11 @@ public final class HardwareModeSession {
         String[][] cells=new String[count][headers.length];
         for(int r=0;r<count;r++)for(int c=0;c<headers.length;c++){
             int actual=first+r;
-            cells[r][c]=actual==statistics.row()&&c==statistics.col()&&statTyping?statDraft+"│":statistics.text(actual,c);
+            cells[r][c]=actual==statistics.row()&&c==statistics.col()&&statTyping?statDraft.substring(0,statDraftCaret)+"│"+statDraft.substring(statDraftCaret):statistics.text(actual,c);
             if(model.cwLayout()&&!model.enhanced()&&!(actual==statistics.row()&&c==statistics.col()&&statTyping))
                 cells[r][c]=com.novacalc.app.math.LcdNumericPreview.compactCell(cells[r][c],6);
         }
-        String selected=statTyping?statDraft+"│":statistics.text(statistics.row(),statistics.col());
+        String selected=statTyping?statDraft.substring(0,statDraftCaret)+"│"+statDraft.substring(statDraftCaret):statistics.text(statistics.row(),statistics.col());
         return new GridData("Statistics",model.cwLayout()?"CW STAT":"ES STAT",headers,cells,first,0,statistics.row(),statistics.col(),selected);
     }
     /** LCD cell information exported by the Android-derived state machines. */
@@ -1075,6 +1181,8 @@ public final class HardwareModeSession {
         public final GridData grid;
         public final boolean menu,statisticsResults,resultPage;
         public final boolean[] menuChildren;
+        public final int pageIndex,pageCount;
+        public final boolean polynomialComplex;
         View(String title,String[] lines,int selected,int horizontalOffset,String footer){
             this(title,lines,selected,horizontalOffset,footer,null,false,new boolean[0],false);
         }
@@ -1084,6 +1192,11 @@ public final class HardwareModeSession {
         }
         View(String title,String[] lines,int selected,int horizontalOffset,String footer,
              GridData grid,boolean menu,boolean[] menuChildren,boolean statisticsResults,boolean resultPage){
+            this(title,lines,selected,horizontalOffset,footer,grid,menu,menuChildren,statisticsResults,resultPage,0,0,false);
+        }
+        View(String title,String[] lines,int selected,int horizontalOffset,String footer,
+             GridData grid,boolean menu,boolean[] menuChildren,boolean statisticsResults,boolean resultPage,int pageIndex,int pageCount,boolean polynomialComplex){
+            this.pageIndex=pageIndex;this.pageCount=pageCount;this.polynomialComplex=polynomialComplex;
             this.title=title;this.lines=lines.clone();this.selected=selected;
             this.horizontalOffset=horizontalOffset;this.footer=footer;
             this.grid=grid;this.menu=menu;this.menuChildren=menuChildren.clone();

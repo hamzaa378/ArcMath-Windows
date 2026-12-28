@@ -108,7 +108,7 @@ public final class ModeInputOutputAudit {
         });
         test("CW Distribution normal density result and three-parameter Execute screen",()->{
             var a=cw("Distribution");row(a,2);
-            line(a,0,"x: 0▏");line(a,1,"μ: 0");line(a,2,"σ: 1");
+            line(a,0,"x: 0");demand(hw(a).view().selected==0,"first parameter selected");line(a,1,"μ: 0");line(a,2,"σ: 1");
             paintNamed(a,shots,"CW-normal-parameters");
             cap(a,"EXE","EXE","EXE","EXE");
             line(a,0,"P = 0.3989422804");

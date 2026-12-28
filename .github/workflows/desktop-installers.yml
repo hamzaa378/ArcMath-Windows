@@ -1,0 +1,59 @@
+name: Desktop installers
+on:
+  workflow_dispatch:
+  push:
+    tags: ['v*']
+permissions:
+  contents: read
+jobs:
+  package:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Install package tooling
+        run: sudo apt-get update && sudo apt-get install -y nsis p7zip-full desktop-file-utils xvfb xauth
+      - name: Build frozen application
+        run: bash scripts/build_desktop.sh
+      - name: Extended headless parity regressions
+        run: bash scripts/test_extended_parity_audit.sh
+      - name: Build and verify Linux packages
+        run: |
+          SKIP_BUILD=1 PACKAGE_DEB=1 SMOKE_GUI=1 bash scripts/package_linux.sh
+          SKIP_BUILD=1 PACKAGE_DEB=1 bash scripts/package_linux_system.sh
+          bash scripts/test_linux_installer.sh
+      - name: Build and verify Windows packages
+        run: |
+          VERSION="$(tr -d '\r\n' < VERSION)"
+          export WINDOWS_RUNTIME="$(bash scripts/prepare_windows_runtime.sh "$RUNNER_TEMP/win-runtime")"
+          SKIP_BUILD=1 bash scripts/package_windows_cross.sh
+          python3 scripts/verify_windows_package.py --setup "desktop/dist/ArcMathStudio_v${VERSION}_Windows_Setup.exe" --image desktop/native-packages/windows-direct/ArcMathStudio --portable "desktop/dist/ArcMathStudio_v${VERSION}_Windows_x64_Bundled_Portable.zip" --jar "desktop/dist/ArcMathStudio-Desktop-v${VERSION}.jar"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ArcMathStudio-installers
+          path: desktop/dist/
+          if-no-files-found: error
+  windows-native:
+    needs: package
+    # Windows Server hosted runner validates packaging and JVM; consumer
+    # Windows 10/11 and legacy Windows still require OS-specific verification.
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: ArcMathStudio-installers
+          path: desktop/dist
+      - name: Current-user installation
+        shell: powershell
+        run: |
+          $version = (Get-Content VERSION -Raw).Trim()
+          .\scripts\test_windows_installer.ps1 -Scope CurrentUser -ExpectedJar "desktop\dist\ArcMathStudio-Desktop-v$version.jar"
+      - name: All-users installation
+        shell: powershell
+        run: |
+          $version = (Get-Content VERSION -Raw).Trim()
+          .\scripts\test_windows_installer.ps1 -Scope AllUsers -ExpectedJar "desktop\dist\ArcMathStudio-Desktop-v$version.jar"

@@ -17,13 +17,13 @@ public final class V4269WindowsTableStateParityTest {
         ok(table.screen()==HardwareModeSession.Screen.ANDROID_TABLE&&table.view().grid!=null&&table.view().grid.selectedValue.contains("2"),"Input retains Table grid and visible draft");
         table.press("EXE");
         ok("2".equals(m.storedNumberTable.value(0,0)),"x value committed");
-        ok(m.storedNumberTable.row()==0,"Commit does not auto-advance");
-        table.press("DOWN");table.press("+");
+        ok(m.storedNumberTable.row()==1,"Commit advances to next x row");
+        table.press("+");
         ok("3".equals(m.storedNumberTable.value(1,0)),"Table row stepping uses configured interval");
         table.touchTableCell(1,0);table.press("AC");table.press("1");table.press("÷");table.press("0");table.press("EXE");
-        ok(table.notice().startsWith("ERROR:"),"Invalid numeric input stays editable");
+        ok(table.androidFlow().stage()==AndroidModeFlow.Stage.FORM_ERROR&&table.view().lines[0].equals("Math ERROR"),"Invalid numeric input opens original recoverable Math ERROR");
         ok("3".equals(m.storedNumberTable.value(1,0)),"Invalid x does not corrupt saved row");
-        table.press("BACK");ok(table.screen()==HardwareModeSession.Screen.ANDROID_TABLE,"Back returns to same Table");
+        table.press("BACK");table.press("AC");ok(table.screen()==HardwareModeSession.Screen.ANDROID_TABLE,"Back and AC recover same Table");
         table.touchTableHeader(1);table.press("AC");table.press("x");table.press("^");table.press("2");table.press("EXE");
         ok("x^2".equals(m.tableF),"Function editor saves validated f(x)");
         ok("4".equals(m.storedNumberTable.value(0,1)),"Table f(x) cells updated");

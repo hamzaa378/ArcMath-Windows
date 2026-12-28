@@ -11,6 +11,13 @@ public final class CwCoefficientScreen {
     public static boolean ratio(String title){return title!=null&&title.startsWith("RATIO");}
     public static boolean simultaneous(String title){return title!=null&&title.contains("UNKNOWNS");}
     public static boolean polynomial(String title){return title!=null&&title.startsWith("POLYNOMIAL");}
+    public static String polynomialHeading(String title){
+        if(!polynomial(title))return "";
+        if(title.contains("DEGREE 2"))return "ax²+bx+c=0";
+        if(title.contains("DEGREE 3"))return "ax³+bx²+cx+d=0";
+        if(title.contains("DEGREE 4"))return "ax⁴+bx³+cx²+dx+e=0";
+        return "";
+    }
     public static boolean inequality(String title){return title!=null&&title.startsWith("INEQUALITY • COEFFICIENT");}
     public static boolean expressionGrid(String title){return simultaneous(title)||polynomial(title)||inequality(title);}
     /** The active inequality orientation is displayed beside the actual
@@ -26,7 +33,7 @@ public final class CwCoefficientScreen {
     /** Ratio expression is A:B=X:D or A:B=C:X; never a generic 3-column table. */
     public static float ratioCenter(int column,boolean unknownNumerator){
         if(column<0||column>2)throw new IllegalArgumentException("Ratio coefficient");
-        return column==0?.15f:column==1?.38f:unknownNumerator?.83f:.64f;
+        return column==0?.15f:column==1?.38f:unknownNumerator?.86f:.64f;
     }
     public static int ratioHit(float normalizedX,boolean unknownNumerator){
         int best=0;float distance=Float.POSITIVE_INFINITY;

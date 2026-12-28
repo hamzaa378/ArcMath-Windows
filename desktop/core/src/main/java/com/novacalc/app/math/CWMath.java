@@ -5,6 +5,7 @@ import java.util.Collections;
 import java.util.List;
 import java.util.Locale;
 import java.util.Random;
+import java.math.BigDecimal;
 
 /** Functions used by the newer HOME/app-style scientific calculator interface.
  * Computation is independent of Android to permit repeatable unit tests. */
@@ -90,6 +91,27 @@ public final class CWMath {
             shown.append('(').append(unexpanded).append(')');
         }
         return shown.toString();
+    }
+    /** Exact discriminant/sign classification for the physical quadratic
+     * inequality app. Never merge tiny distinct roots into a spurious zero. */
+    public static String quadraticInequality(BigDecimal a,BigDecimal b,BigDecimal c,String operator){
+        return quadraticInequality(a,b,c,operator,false);
+    }
+    public static String quadraticInequality(BigDecimal a,BigDecimal b,BigDecimal c,String operator,boolean provenRepeated){
+        if(!List.of(">","<",">=","<=").contains(operator))throw new IllegalArgumentException("Invalid inequality");
+        PolynomialMath.QuadraticSolution solution=PolynomialMath.quadraticDecimal(a,b,c,false,provenRepeated);
+        Complex first=solution.roots()[0],second=solution.roots()[1];
+        boolean outside=(a.signum()>0)==operator.startsWith(">"),inclusive=operator.endsWith("=");
+        if(first.im!=0||second.im!=0)return outside?"All Real Numbers":"No Solution";
+        BigDecimal x=first.decimalValue(),y=second.decimalValue();
+        if(x==null||y==null)throw new ArithmeticException("Nonfinite inequality root");
+        String lo=x.min(y).stripTrailingZeros().toString(),hi=x.max(y).stripTrailingZeros().toString();
+        if(solution.repeated()){
+            if(outside)return inclusive?"All Real Numbers":"(-∞, "+lo+") ∪ ("+lo+", ∞)";
+            return inclusive?"{"+lo+"}":"No Solution";
+        }
+        if(outside)return "(-∞, "+lo+(inclusive?"]":")")+" ∪ "+(inclusive?"[":"(")+hi+", ∞)";
+        return (inclusive?"[":"(")+lo+", "+hi+(inclusive?"]":")");
     }
     /** Solve P(x) op 0, degree 1–4; return a human-readable union of real intervals.
      * Repeated real roots are merged; the method uses sign checks between roots. */

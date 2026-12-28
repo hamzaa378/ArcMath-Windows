@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-JAR="$ROOT/desktop/dist/ArcMathStudio-Desktop-v4.26.22.jar"
+VERSION="$(tr -d '\r\n' < "$ROOT/VERSION")"
+JAR="$ROOT/desktop/dist/ArcMathStudio-Desktop-v$VERSION.jar"
 if [[ ! -f "$JAR" ]]; then bash "$ROOT/scripts/build_desktop.sh"; fi
 WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT

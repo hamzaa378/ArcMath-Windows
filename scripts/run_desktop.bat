@@ -1,7 +1,8 @@
 @echo off
 setlocal
 cd /d "%~dp0.."
-if not exist "desktop\dist\ArcMathStudio-Desktop-v4.26.22.jar" (
+set /p VERSION=<VERSION
+if not exist "desktop\dist\ArcMathStudio-Desktop-v%VERSION%.jar" (
   powershell -NoProfile -ExecutionPolicy Bypass -File "scripts\build_desktop.ps1" || exit /b 1
 )
-java -jar "desktop\dist\ArcMathStudio-Desktop-v4.26.22.jar" %*
+java -jar "desktop\dist\ArcMathStudio-Desktop-v%VERSION%.jar" %*

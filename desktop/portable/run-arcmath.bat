@@ -1,10 +1,10 @@
 @echo off
 setlocal
 set "APP_DIR=%~dp0"
-set "ARCMATH_DATA=%APP_DIR%data-v4.26.22"
-set "APP_JAR=%APP_DIR%ArcMathStudio-Desktop-v4.26.22.jar"
+set "ARCMATH_DATA=%APP_DIR%data-v4.26.23"
+set "APP_JAR=%APP_DIR%ArcMathStudio-Desktop-v4.26.23.jar"
 if not exist "%APP_JAR%" (
-  echo ERROR: ArcMath Studio v4.26.22 JAR is missing.
+  echo ERROR: ArcMath Studio v4.26.23 JAR is missing.
   pause
   exit /b 2
 )

@@ -12,8 +12,8 @@ public final class V4263Android42137ParityTest {
     public static void main(String[] args)throws Exception {
         // CwCatalogData itself is Android production source, not a desktop copy.
         check(CwCatalogData.CONVERSION_NAMES[6][2].equals("J→cal₁₅"),"latest CW energy order");
-        near(1.,CwCatalogData.convert(6,2,4.1855),"energy J -> cal direction");
-        near(4.1855,CwCatalogData.convert(6,3,1),"energy cal -> J direction");
+        near(1.,CwCatalogData.convert(6,2,4.1858),"energy J -> cal direction");
+        near(4.1858,CwCatalogData.convert(6,3,1),"energy cal -> J direction");
         check(CwCatalogData.applyExpression(0,0,"").contains("ans"),"implicit Ans CW conversion");
         check(UnitConversions.applyExpression(0,"").contains("ans"),"implicit Ans ES conversion");
         check(UnitConversions.presentation(0,"").startsWith("Ans"),"ES conversion is an LCD token");
@@ -32,10 +32,10 @@ public final class V4263Android42137ParityTest {
         m.restoreAnswer(Complex.real(3));m.insertCwConversion(0,0);
         check(m.lcdInput().equals("Ansin→cm"),"CW display label with Ans");
         m.evaluate();near(7.62,m.answer().re,"CW conversion with Ans");
-        m.setInput("4.1855");m.insertCwConversion(6,2);m.evaluate();near(1.,m.answer().re,"CW Energy conversion correct");
-        m.setInput("1");m.insertCwConversion(6,3);m.evaluate();near(4.1855,m.answer().re,"CW reverse conversion correct");
+        m.setInput("4.1858");m.insertCwConversion(6,2);m.evaluate();near(1.,m.answer().re,"CW Energy conversion correct");
+        m.setInput("1");m.insertCwConversion(6,3);m.evaluate();near(4.1858,m.answer().re,"CW reverse conversion correct");
         m.setInput("6");m.insertCwConversion(0,0);m.press("7");
-        check(m.lcdInput().equals(m.input()),"physical key invalidates old token");
+        check(m.lcdInput().equals("6in→cm7"),"physical atomic conversion survives editing, not a transient label");
         // Result definitions must be isolated between scientific profiles.
         m.tableF="x+1";m.tableG="x^2";
         m.switchCalculatorProfile(CalculatorProfile.ENHANCED);
@@ -78,13 +78,12 @@ public final class V4263Android42137ParityTest {
         DesktopModel table=new DesktopModel();table.switchCalculatorProfile(CalculatorProfile.CW);
         table.selectMode("Table");HardwareModeSession session=new HardwareModeSession(table,new DesktopModeService(table));
         check(session.touchTableCell(0,0),"touch x column selects native entry directly");
-        check(session.screen()==HardwareModeSession.Screen.ANDROID_FORM &&
-            session.view().title.equals("TABLE • x(1)"),
-            "x editing follows Android one-field LCD modal");
+        check(session.screen()==HardwareModeSession.Screen.ANDROID_TABLE && session.view().grid!=null,
+            "original CW x entry remains in the inline table editor");
         session.press("2");session.press("EXE");
         check(table.storedNumberTable.value(0,0).equals("2"),"direct x entry commits value");
-        check(table.storedNumberTable.value(0,1).equals("ERROR"),"undefined f(x) shows ERROR, not blank");
-        check(table.storedNumberTable.value(0,2).equals("ERROR"),"undefined g(x) shows ERROR, not blank");
+        check(table.storedNumberTable.value(0,1).isEmpty(),"original CW undefined f(x) remains blank");
+        check(table.storedNumberTable.value(0,2).isEmpty(),"original CW undefined g(x) remains blank");
         check(session.touchTableHeader(1),"function header retains its direct edit workflow");
         DesktopModel menuModel=new DesktopModel();
         List<String> chosen=new ArrayList<>();DeviceMenuController menu=new DeviceMenuController(menuModel,chosen::add);

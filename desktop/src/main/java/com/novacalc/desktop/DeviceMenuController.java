@@ -95,6 +95,15 @@ public final class DeviceMenuController {
             return;
         }
         if(current==null)return;
+        if(model.calculatorProfile()==CalculatorProfile.CW&&CwLcdPolicy.variableGrid(current.title,current.entries.length)){
+            if(java.util.Set.of("UP","DOWN","LEFT","RIGHT").contains(key)){
+                current.selected=CwLcdPolicy.variableMove(current.selected,key,current.entries.length);return;
+            }
+            if(key.matches("[0-9.]")){
+                String name=new String[]{"A","B","C","D","E","F","x","y","z"}[current.selected];
+                action.accept("EDIT_VAR_START:"+name+":"+key);close();return;
+            }
+        }
         if(!model.cwLayout()&&(current.title.startsWith("STO •")||current.title.startsWith("RCL •"))){
             if("AC".equals(key)||"BACK".equals(key)){close();return;}
             String letter=PhysicalKeyMap.esMemoryLetter(key);
@@ -238,7 +247,7 @@ public final class DeviceMenuController {
                 case 0:push("CW • Input/Output",PhysicalMenus.CW_IO,j->{selectInputOutput(j);back();});break;
                 case 1:push("CW • Angle Unit",j->{model.setAngle(Expression.Angle.values()[j]);back();},"Degree","Radian","Gradian");break;
                 case 2:cwNumberFormat();break;
-                case 3:push("CW • Engineer Symbol",j->{model.setEngineeringSymbols(j==0);back();},"On (approx)","Off");break;
+                case 3:push("CW • Engineer Symbol",j->{model.setEngineeringSymbols(j==0);back();},"On","Off");break;
                 case 4:push("CW • Fraction Result",j->{model.setMixedFractions(j==0);back();},"Mixed Fraction","Improp Fraction");break;
                 case 5:push("CW • Complex Result",j->{model.setComplexPolar(j==1);back();},"a+bi","r∠θ");break;
                 case 6:push("CW • Decimal Mark",j->{model.setDecimalComma(j==1);back();},"Dot","Comma");break;
@@ -272,15 +281,21 @@ public final class DeviceMenuController {
         push("CW • Reset",PhysicalMenus.CW_RESET,i->{
             final int kind=i;
             push("Reset • Confirm",j->{
-                if(j==1){model.reset(kind);close();}
+                if(j==1){model.reset(kind);close();action.accept("CW_RESET:"+kind);}
                 else back();
             },"No","Yes");
         });
     }
     public void catalog(boolean statisticsPaired){
         CatalogModel.Item root=CatalogModel.root(model.mode(),model.cwLayout(),statisticsPaired);
+        if(model.calculatorProfile()==CalculatorProfile.CW)root=CatalogModel.physicalView(root,model.naturalInput(),
+            java.util.Set.of("Calculate","Statistics","Matrix","Vector").contains(model.mode()));
         if(root.children.isEmpty()){notice="CATALOG unavailable in Base-N";close();return;}
         openCatalog(root,true);
+    }
+    public void catalogForScalarEditor(){
+        CatalogModel.Item root="Complex".equals(model.mode())?CatalogModel.root("Complex",true,false):CatalogModel.scalarEditor();
+        openCatalog(CatalogModel.physicalView(root,model.naturalInput(),false),true);
     }
     private void openCatalog(CatalogModel.Item node,boolean root){
         if(!node.isGroup()){
@@ -341,7 +356,7 @@ public final class DeviceMenuController {
         final String[] vars=model.cwLayout()?new String[]{"A","B","C","D","E","F","x","y","z"}:
                 new String[]{"A","B","C","D","E","F","X","Y","M"};
         String[] labels=vars.clone();
-        if(model.cwLayout())for(int i=0;i<labels.length;i++)labels[i]+="= "+new DisplayFormat().complex(model.variable(vars[i]));
+        if(model.cwLayout())for(int i=0;i<labels.length;i++)labels[i]+="= "+model.formatStoredVariable(vars[i],new DisplayFormat());
         start("VARIABLE",i->{
             String variable=vars[i];
             if(model.cwLayout()){
@@ -349,7 +364,7 @@ public final class DeviceMenuController {
                 String[] options=calculated?new String[]{"Store","Recall","Edit"}:new String[]{"Recall","Edit"};
                 push("VARIABLE • "+variable,j->{
                     switch(options[j]){
-                        case "Store": model.storeVariable(variable,model.visibleScalar());break;
+                        case "Store": model.storeVariableExact(variable,model.visibleScalar(),model.exactVisibleForm());break;
                         case "Recall": action.accept("INSERT:"+variable.toLowerCase(Locale.ROOT));break;
                         default: action.accept("EDIT_VAR:"+variable);
                     }
@@ -390,7 +405,7 @@ public final class DeviceMenuController {
     }
     public void format(){
         if(!model.cwLayout()||!model.validResultForFormat())return;
-        int[] actions=CwFormatMenu.actions(model.visibleScalar(),"Complex".equals(model.mode()));
+        int[] actions=model.enhanced()?CwFormatMenu.actions(model.visibleScalar(),"Complex".equals(model.mode())):CwFormatMenu.physicalActions(model.visibleScalar(),model.mode().toUpperCase(java.util.Locale.ROOT),model.exactVisibleForm());
         if(actions.length==0)return;
         start("CW • FORMAT",CwFormatMenu.labels(actions),i->{
             action.accept("FORMAT:"+actions[i]);close();

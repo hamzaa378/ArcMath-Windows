@@ -53,7 +53,7 @@ public final class CommercialCalculator {
     private Grouping grouping=Grouping.A,alternateGrouping=Grouping.INDIAN;
     private boolean alternateDisplay=false;
     private Round rounding=Round.F;
-    private int decimalPlaces=-1; // F by default; 2..0 or ADD2 on DJ model.
+    private int decimalPlaces=-1; // MJ has no mechanical selector; DJ initializes a concrete detent.
     private final List<Step> steps=new ArrayList<>();
     private int reviewIndex=-1;
     private boolean correcting=false;
@@ -74,7 +74,7 @@ public final class CommercialCalculator {
     private int displaySetupSlot=0;
     private Grouping displayCandidate=Grouping.A, firstDisplayCandidate=Grouping.A;
 
-    public CommercialCalculator(Model model){if(model==null)throw new IllegalArgumentException("model");this.model=model;}
+    public CommercialCalculator(Model model){if(model==null)throw new IllegalArgumentException("model");this.model=model;if(model==Model.DJ_120D)decimalPlaces=2;}
     public Model model(){return model;}
     public String entry(){return entry;}
     public String pending(){return pending;}
@@ -106,8 +106,8 @@ public final class CommercialCalculator {
         grouping=Grouping.A;
         alternateGrouping=Grouping.INDIAN;
         alternateDisplay=false;
-        rounding=Round.F;
-        decimalPlaces=-1;
+        // Rounding and decimal selectors are mechanical: a rear memory
+        // button cannot move them. Retain their physical positions.
         lastResultCount=0;
         displaySetup=false;displaySetupSlot=0;displayCandidate=Grouping.A;
         afterAc=false;
@@ -141,8 +141,14 @@ public final class CommercialCalculator {
     public int decimalPlaces(){return decimalPlaces;}
     public void setGrouping(Grouping g){if(g==null)throw new IllegalArgumentException(); grouping=g;alternateDisplay=false;}
     public void setAlternateGrouping(Grouping g){if(g==null)throw new IllegalArgumentException();alternateGrouping=g;}
-    public void setRounding(Round r){if(model!=Model.DJ_120D)throw new IllegalArgumentException("DJ-only rounding switch");rounding=r;}
-    public void setDecimals(int n){if(model!=Model.DJ_120D||n < -2||n>4)throw new IllegalArgumentException("DJ decimals: F=-1, ADD2=-2, 0..4");decimalPlaces=n;}
+    public void setRounding(Round r){if(model!=Model.DJ_120D||r==null)throw new IllegalArgumentException("DJ-only rounding switch");rounding=r;if(decimalPlaces==-1)decimalPlaces=2;}
+    public void setDecimals(int n){
+        if(model!=Model.DJ_120D||n < -2||n>4)throw new IllegalArgumentException("DJ decimals: ADD2=-2, 0..4");
+        // Legacy programmatic F selected the equivalent rounding switch,
+        // it was never a physical decimal-selector position.
+        if(n==-1){rounding=Round.F;if(decimalPlaces==-1)decimalPlaces=2;return;}
+        decimalPlaces=n;
+    }
     public void press(String key){
         if(key==null)return;
         if("DISP HOLD".equals(key)){
@@ -254,7 +260,7 @@ public final class CommercialCalculator {
     }
     private void backspace(){
         if(correcting){correctionFocus=CorrectionFocus.VALUE;if(!correctionEntry.isEmpty())correctionEntry=correctionEntry.substring(0,correctionEntry.length()-1);return;}
-        exitReview();if(finalized)return;
+        exitReview();if(finalized||replaceEntry&&!hasInput)return;
         if(entry.length()<=1||(entry.length()==2&&entry.startsWith("-")))entry="0";
         else entry=entry.substring(0,entry.length()-1);
         hasInput=!entry.equals("0");
@@ -276,6 +282,7 @@ public final class CommercialCalculator {
         BigDecimal right=numericFor(pending.isEmpty()?op:pending);
         if(pending.isEmpty()||finalized){
             accumulator=right;
+            lastOperator="";lastOperand=BigDecimal.ZERO;lastLeft=BigDecimal.ZERO;
             // A fresh calculation records its initial operand; continuation
             // from a completed answer must not insert a duplicate operand
             // into the 150-step review ledger. The answer is already a step.
@@ -284,10 +291,11 @@ public final class CommercialCalculator {
         }else if(hasInput){
             BigDecimal candidate=applyResultRounding(compute(accumulator,right,pending),pending);
             if(error()||!checkAndSet(candidate))return;
+            lastLeft=accumulator;lastOperand=right;lastOperator=pending;
             record(raw(right),pending);accumulator=candidate;
         }
         if(error()||!checkAndSet(accumulator))return;
-        entry=raw(accumulator);pending=op;replaceEntry=true;finalized=false;hasInput=false;lastOperator=op;gtLast=false;
+        entry=raw(accumulator);pending=op;replaceEntry=true;finalized=false;hasInput=false;gtLast=false;
     }
     private void equalsKey(){
         if(correcting)return; // Only CORRECT commits the physical edit.
@@ -301,11 +309,17 @@ public final class CommercialCalculator {
         exitReview();String resultOp=pending.isEmpty()?lastOperator:pending;
         BigDecimal right=numericFor(resultOp);BigDecimal result=right;
         if(!pending.isEmpty()){
-            if(hasInput){lastOperand=right;lastOperator=pending;lastLeft=accumulator;}
-            else if(!lastOperator.isEmpty())right=lastOperand;
-            result=compute(accumulator,right,pending);
-            if(error())return;
-            record(raw(right),pending);
+            if(hasInput){
+                lastOperand=right;lastOperator=pending;lastLeft=accumulator;
+                result=compute(accumulator,right,pending);
+                if(error())return;
+                record(raw(right),pending);
+            }else{
+                // A second command after a completed operand then = ends
+                // the already calculated subtotal. Do not append an
+                // imaginary zero or previous calculation's operand.
+                result=accumulator;resultOp=lastOperator;
+            }
         }else if(!lastOperator.isEmpty()&&(finalized||hasInput)){
                         // Real business calculators reuse the constant on subsequent '='.
             // For multiplication the left operand is constant; for +,-,/ the right is.
@@ -320,9 +334,11 @@ public final class CommercialCalculator {
         }else{record(raw(right),"");}
         result=applyResultRounding(result,resultOp);
         if(error()||!checkAndSet(result))return;
+        BigDecimal nextGrand=grandTotal.add(result,MC);
+        if(!checkRegister(nextGrand,"Grand Total"))return;
         recordResult(raw(result),"=",result);
         entry=raw(result);accumulator=result;pending="";replaceEntry=true;finalized=true;hasInput=false;detachedRecall=false;
-        grandTotal=grandTotal.add(result,MC);lastResultCount++;gtLast=false;markupResult=false;
+        grandTotal=nextGrand;lastResultCount++;gtLast=false;markupResult=false;
     }
     private void percent(){
         if(correcting)return;
@@ -344,9 +360,11 @@ public final class CommercialCalculator {
         }
         result=applyResultRounding(result,pending);
         if(!checkAndSet(result))return;
+        BigDecimal nextGrand=grandTotal.add(result,MC);
+        if(!checkRegister(nextGrand,"Grand Total"))return;
         if(!pending.isEmpty())record(raw(percentValue),pending);else record(raw(percentValue),"");
         recordResult(raw(result),"%",result);entry=raw(result);accumulator=result;pending="";replaceEntry=true;finalized=true;hasInput=false;detachedRecall=false;
-        grandTotal=grandTotal.add(result,MC);lastResultCount++;
+        grandTotal=nextGrand;lastResultCount++;
     }
     private void markup(){
         if(markupResult){entry=raw(markupProfit);markupResult=false;replaceEntry=true;return;}
@@ -359,6 +377,13 @@ public final class CommercialCalculator {
         BigDecimal n=numeric();if(n.signum()<0){fail("Square root of negative value");return;}
         BigDecimal result=applyResultRounding(n.sqrt(MC),"√");
         if(!checkAndSet(result))return;
+        if(!pending.isEmpty()){
+            // Unary transform applies to the active right operand, not the
+            // accumulator. The next command commits its transformed value.
+            entry=raw(result);replaceEntry=true;finalized=false;hasInput=true;
+            return;
+        }
+        lastOperator="";lastOperand=BigDecimal.ZERO;lastLeft=BigDecimal.ZERO;
         record(raw(n),"");recordResult(raw(result),"√",result);entry=raw(result);replaceEntry=true;finalized=true;hasInput=false;
     }
     private void memoryAdd(String key){
@@ -366,7 +391,9 @@ public final class CommercialCalculator {
         if(!pending.isEmpty())n=compute(accumulator,n,pending);
         n=applyResultRounding(n,pending);
         if(error()||!checkAndSet(n))return;
-        memory=key.equals("M+")?memory.add(n,MC):memory.subtract(n,MC);
+        BigDecimal nextMemory=key.equals("M+")?memory.add(n,MC):memory.subtract(n,MC);
+        if(!checkRegister(nextMemory,"Independent memory"))return;
+        memory=nextMemory;
         record(raw(numeric()),pending);recordResult(raw(n),key,n);pending="";entry=raw(n);detachedRecall=false;mrcLast=false;replaceEntry=true;finalized=true;hasInput=false;
     }
     private void recall(){
@@ -402,12 +429,18 @@ public final class CommercialCalculator {
     /** DJ's physical selectors affect displayed and subsequently reused finalized values.
      * F is unrounded. ADD2 is a currency addition/subtraction mode, not a multiplicative scaling mode. */
     private BigDecimal applyResultRounding(BigDecimal value,String operation){
+        // Explicit software safety horizon, far outside the 12-digit LCD.
+        // Prevent arbitrarily large decimal scales during repeated division.
+        if((long)value.precision()-value.scale() < -9970L)value=BigDecimal.ZERO;
         if(model!=Model.DJ_120D||rounding==Round.F||decimalPlaces==-2&&multiplyOrDivide(operation))return value;
         int places=decimalPlaces==-2?2:decimalPlaces;
         if(places<0)return value;
         RoundingMode rm=rounding==Round.CUT?RoundingMode.DOWN:
                 rounding==Round.UP?RoundingMode.UP:RoundingMode.HALF_UP;
-        return value.setScale(places,rm);
+        return value.setScale(Math.min(places,availableDecimals(value)),rm);
+    }
+    private static int availableDecimals(BigDecimal n){
+        return Math.max(0,MAX_DIGITS-Math.max(1,n.precision()-n.scale()));
     }
     private String overflowDigits="";
     private boolean checkAndSet(BigDecimal value){
@@ -421,10 +454,30 @@ public final class CommercialCalculator {
         }
         return true;
     }
+    private boolean checkRegister(BigDecimal value,String register){
+        if(checkAndSet(value))return true;
+        // Generic manufacturer guidance documents E on register overflow;
+        // exact post-error contents on original models are unverified. Keep
+        // the last valid register, rather than silently storing 13 digits.
+        error=register+" overflow";return false;
+    }
     private void fail(String why){overflowDigits="";error=why;entry="0";pending="";replaceEntry=true;steps.clear();totalSteps=0;gtSince=memorySince=0;detachedRecall=false;exitReview();}
     private static int enteredDigitCount(String v){return v.replace("-","").replace(".","").length();}
     private static int significantDigitCount(String v){return v.replace("-","").replace(".","").replaceFirst("^0+(?!$)","").length();}
-    private static String raw(BigDecimal n){String s=n.stripTrailingZeros().toPlainString();return "-0".equals(s)?"0":s;}
+    private static String raw(BigDecimal n){
+        BigDecimal v=n.stripTrailingZeros();
+        // A nonzero result can be invisible on the physical LCD yet remain
+        // in the internal arithmetic/GT/independent memory. The persisted
+        // form must not expand hundreds of leading fractional zeros.
+        long plainLength=(long)v.precision()+Math.max(0L,-(long)v.scale())+Math.max(0L,(long)v.scale()-v.precision())+3;
+        return plainLength>120?v.toString():v.toPlainString();
+    }
+    private static BigDecimal stateDecimal(String s){
+        BigDecimal v=new BigDecimal(s);
+        if(v.precision()>128||v.scale()>10000||v.scale()<-128||v.precision()-(long)v.scale()>14)
+            throw new NumberFormatException("Commercial decimal state outside supported representation");
+        return v;
+    }
     private void appendStep(Step step){
         if(totalSteps<Integer.MAX_VALUE)totalSteps++;
         if(steps.size()<MAX_REVIEW_STEPS)steps.add(step);
@@ -497,8 +550,10 @@ public final class CommercialCalculator {
             if(!error())steps.set(reviewIndex,old);
         }else{
             BigDecimal delta=ledgerFinalTotal(steps,gtSince).subtract(before);
-            grandTotal=grandTotal.add(delta,MC);
-            memory=memory.add(ledgerMemoryTotal(steps,memorySince).subtract(beforeMemory),MC);
+            BigDecimal nextGT=grandTotal.add(delta,MC);
+            BigDecimal nextM=memory.add(ledgerMemoryTotal(steps,memorySince).subtract(beforeMemory),MC);
+            if(!checkRegister(nextGT,"Grand Total")||!checkRegister(nextM,"Independent memory"))return;
+            grandTotal=nextGT;memory=nextM;
         }
     }
     public void finishCorrection(){
@@ -524,8 +579,10 @@ public final class CommercialCalculator {
         }
         if(!recomputeFromSteps()){if(!error()){steps.clear();steps.addAll(before);}}
         else {
-            grandTotal=grandTotal.add(ledgerFinalTotal(steps,gtSince).subtract(oldTotal),MC);
-            memory=memory.add(ledgerMemoryTotal(steps,memorySince).subtract(oldMemory),MC);
+            BigDecimal nextGT=grandTotal.add(ledgerFinalTotal(steps,gtSince).subtract(oldTotal),MC);
+            BigDecimal nextM=memory.add(ledgerMemoryTotal(steps,memorySince).subtract(oldMemory),MC);
+            if(!checkRegister(nextGT,"Grand Total")||!checkRegister(nextM,"Independent memory"))return;
+            grandTotal=nextGT;memory=nextM;
         }
         // The physical review remains on the corrected step. Down now
         // advances exactly one step, rather than restarting at step 1.
@@ -687,6 +744,10 @@ public final class CommercialCalculator {
         }else if(model==Model.DJ_120D&&rounding!=Round.F&&decimalPlaces==-2&&!multiplyOrDivide(pending.isEmpty()&&finalized?lastOperator:pending)){n=n.setScale(2,rounding==Round.CUT?RoundingMode.DOWN:rounding==Round.UP?RoundingMode.UP:RoundingMode.HALF_UP);}
         else if(n.precision()-n.scale()>12)n=n.round(new MathContext(12,RoundingMode.HALF_UP));
         else if(n.scale()>0){int integer=Math.max(1,n.precision()-n.scale());n=n.setScale(Math.min(11,Math.max(0,12-integer)),model==Model.DJ_120D?RoundingMode.DOWN:RoundingMode.HALF_UP).stripTrailingZeros();}
+        int available=availableDecimals(n);
+        if(n.scale()>available)n=n.setScale(available,RoundingMode.DOWN);
+        if(n.abs().compareTo(new BigDecimal("1000000000000"))>=0 && shownValue().abs().compareTo(new BigDecimal("1000000000000"))<0)
+            n=shownValue().setScale(availableDecimals(shownValue()),RoundingMode.DOWN);
         String s=n.toPlainString();
         if(s.contains(".")){
             String[] pair=s.split("\\.",-1);
@@ -767,25 +828,26 @@ public final class CommercialCalculator {
                         !(k.isEmpty()||k.equals("+")||k.equals("-")||k.equals("×")||k.equals("÷")||
                           k.equals("=")||k.equals("%")||k.equals("√")||k.equals("MU")||
                           k.equals("M+")||k.equals("M-")))return false;
-                new BigDecimal(v);new BigDecimal(r);
+                stateDecimal(v);stateDecimal(r);
                 boolean repeat=Boolean.parseBoolean(p.getProperty("s"+i+"c","false"));
                 if(repeat&&!arithmetic(k))return false;
                 loaded.add(new Step(v,k,r,repeat));
             }
             String savedEntry=p.getProperty("entry");
             if(savedEntry==null||savedEntry.length()>128)return false;
-            BigDecimal newEntry=new BigDecimal(savedEntry);
-            BigDecimal newAcc=new BigDecimal(p.getProperty("accumulator"));
-            BigDecimal newMemory=new BigDecimal(p.getProperty("memory"));
-            BigDecimal newGT=new BigDecimal(p.getProperty("grandTotal"));
-            BigDecimal newOperand=new BigDecimal(p.getProperty("lastOperand"));
-            BigDecimal newLeft=new BigDecimal(p.getProperty("lastLeft"));
-            BigDecimal newMarkupCost=new BigDecimal(p.getProperty("markupCost"));
-            BigDecimal newMarkupProfit=new BigDecimal(p.getProperty("markupProfit"));
+            BigDecimal newEntry=stateDecimal(savedEntry);
+            BigDecimal newAcc=stateDecimal(p.getProperty("accumulator"));
+            BigDecimal newMemory=stateDecimal(p.getProperty("memory"));
+            BigDecimal newGT=stateDecimal(p.getProperty("grandTotal"));
+            BigDecimal newOperand=stateDecimal(p.getProperty("lastOperand"));
+            BigDecimal newLeft=stateDecimal(p.getProperty("lastLeft"));
+            BigDecimal newMarkupCost=stateDecimal(p.getProperty("markupCost"));
+            BigDecimal newMarkupProfit=stateDecimal(p.getProperty("markupProfit"));
             Grouping g=Grouping.valueOf(p.getProperty("grouping"));
             Grouping ag=Grouping.valueOf(p.getProperty("alternateGrouping"));
             Round r=Round.valueOf(p.getProperty("rounding"));
             if(model==Model.MJ_12D&&r!=Round.F)return false;
+            if(model==Model.DJ_120D&&dec==-1){r=Round.F;dec=2;} // migrate old virtual F detent
             String savedPending=p.getProperty("pending","");
             String savedOperator=p.getProperty("lastOperator","");
             if(!(savedPending.isEmpty()||savedPending.equals("+")||savedPending.equals("-")||

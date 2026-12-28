@@ -38,7 +38,19 @@ public final class Expression {
     public static Complex eval(String source,Angle angle,Map<String,Complex> variables,
                                Map<String,String> definitions){return eval(source,angle,variables,definitions,false);}
     public static Complex evalReal(String source,Angle angle,Map<String,Complex> variables,Map<String,String> definitions){return eval(source,angle,variables,definitions,true);}
+    public static Complex evalPhysical(String source,Angle angle,Map<String,Complex> variables,Map<String,String> definitions,boolean realOnly){
+        return eval(source,angle,variables,definitions,realOnly,true);
+    }
+    public static Complex evalPhysical(String source,Angle angle,Map<String,Complex> variables,Map<String,String> definitions,boolean realOnly,boolean esPhysical,DisplayFormat display){
+        return eval(source,angle,variables,definitions,realOnly,true,esPhysical,display);
+    }
     private static Complex eval(String source,Angle angle,Map<String,Complex> variables,Map<String,String> definitions,boolean realOnly){
+        return eval(source,angle,variables,definitions,realOnly,false);
+    }
+    private static Complex eval(String source,Angle angle,Map<String,Complex> variables,Map<String,String> definitions,boolean realOnly,boolean physicalRange){
+        return eval(source,angle,variables,definitions,realOnly,physicalRange,false,null);
+    }
+    private static Complex eval(String source,Angle angle,Map<String,Complex> variables,Map<String,String> definitions,boolean realOnly,boolean physicalRange,boolean esPhysical,DisplayFormat display){
         // The public string-entry API represents LineIO: unmatched grouping
         // delimiters are a syntax error. The MathIO AST editor may separately
         // evaluate an intentionally unfinished group with a virtual closure.
@@ -50,7 +62,7 @@ public final class Expression {
             else if(c==')'&&--depth<0)throw new IllegalArgumentException("Unbalanced parentheses");
         }
         if(depth!=0)throw new IllegalArgumentException("Missing closing parenthesis");
-        return MathIOEvaluator.calculate(MathIODocument.parse(source),angle,variables,definitions,realOnly).value;
+        return MathIOEvaluator.calculate(MathIODocument.parse(source),angle,variables,definitions,realOnly,physicalRange,esPhysical,display).value;
     }
     public static Complex[] evalStatements(String source,Angle angle,Map<String,Complex> vars){
         return evalStatements(source,angle,vars,Collections.<String,String>emptyMap());
@@ -107,7 +119,7 @@ public final class Expression {
                     }
                     return Complex.real(v);
                 case "logb": return a.log().div(b.log()); // legacy NovaCalc logb(value,base)
-                case "logab": return b.log().div(a.log()); // CW CATALOG: logab(base,value)
+                case "log": case "logab": return b.log().div(a.log()); // CW CATALOG: logab(base,value)
                 case "root": return realNthRoot(a,b);
                 case "nroot": return realNthRoot(b,a);
                 case "pow": return a.pow(b);
@@ -146,6 +158,7 @@ public final class Expression {
             case "log": return a.log().scale(1.0 / Math.log(10));
             case "logtwo": return a.log().scale(1.0 / Math.log(2));
             case "exp": return a.exp();
+            case "pow10": return Complex.real(10).pow(a);
             case "abs": return Complex.real(a.abs());
             case "arg": return Complex.real(fromRadians(a.arg()));
             case "conj": return a.conj();

@@ -55,6 +55,10 @@ public final class LcdTouchMap {
             boolean classic=t.context.startsWith("ES");
             return classic?new DataGrid(48,111,34,93,20,27):new DataGrid(37,111,37,72,19,20);
         }
+        // Original CW Spreadsheet uses shaded row/column headers and
+        // four 20-unit rows, occupying the LCD immediately below status.
+        if(physical&&"Spreadsheet".equals(t.kind))return new DataGrid(37,111,34,75,19,20);
+        if(physical&&"Distribution".equals(t.kind))return new DataGrid(38,111,35,72,19,20);
         int index="Spreadsheet".equals(t.kind)?23:26;
         int rows=Math.max(1,t.values.length);
         return new DataGrid(37,129,index,(384-37-index)/Math.max(1,t.headings.length),18,
@@ -71,6 +75,15 @@ public final class LcdTouchMap {
     public static int[] cell(int x,int y,HardwareModeSession.GridData t){return cell(x,y,t,false);}
     public static int[] cell(int x,int y,HardwareModeSession.GridData t,boolean physical){
         if(t==null||t.headings.length==0||t.values.length==0)return null;
+        if(physical&&"Math Box".equals(t.kind)&&t.context.contains(":")){
+            int row=Math.floorDiv(y-130,20),col=-1;
+            if(t.context.startsWith("LIST:")){
+                if(x>=38&&x<73)col=0;
+                else if(x>=73&&x<383)col=1+(x-73)/Math.max(1,310/(t.headings.length-1));
+            }else if(x>=38&&x<221)col=(x-38)/61;
+            if(row<0||row>=t.values.length||col<0||col>=t.headings.length)return null;
+            return new int[]{t.firstRow+row,t.firstColumn+col};
+        }
         DataGrid g=registerGrid(t,physical)?registerGridMetrics(t):dataGrid(t,physical);
         int row=Math.floorDiv(y-g.y(0),g.row()),col=Math.floorDiv(x-g.x(0),g.column());
         if(row<0||row>=t.values.length||col<0||col>=t.headings.length)return null;

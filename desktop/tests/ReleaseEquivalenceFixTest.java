@@ -88,7 +88,7 @@ public final class ReleaseEquivalenceFixTest {
         });
         test("Spreadsheet grid displays result, edit box preserves formula and VARIABLE stores value",()->{
             var a=cw("Spreadsheet");cap(a,"7","EXE","UP","RIGHT","SHIFT","(","SHIFT","4","1","+","3","EXE","UP");
-            var g=hw(a).view().grid;equalsText("10",g.values[0][1]);equalsText("=a1+3",g.selectedValue);
+            var g=hw(a).view().grid;equalsText("10",g.values[0][1]);equalsText("=A1+3",g.selectedValue);
             storeA(a);near(10,a.model().variable("A").re);
         });
         test("CW composite definitions refresh only on Recalculate",()->{
@@ -126,7 +126,7 @@ public final class ReleaseEquivalenceFixTest {
             demand(!a.model().engineeringConversion(),"ENG did not exit");
         });
         test("CW complex polar exact radicals and distinct decimal component rows",()->{
-            var a=cw("Complex");cap(a,"2","CATALOG");row(a,0);row(a,6);cap(a,"4","5","EXE");
+            var a=cw("Complex");cap(a,"2","CATALOG");row(a,0);row(a,5);cap(a,"4","5","EXE");
             equalsText("√2 + √2i",a.model().fullResult());paintNamed(a,shots,"CW-Complex-exact");
             a.model().selectInputOutput(1);cap(a,"AC","1","+","SHIFT","9","EXE");
             equalsText("1\n1i",a.model().fullResult());

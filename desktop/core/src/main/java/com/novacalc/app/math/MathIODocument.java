@@ -221,6 +221,7 @@ public final class MathIODocument {
     }
     public Node root(){return root;}
     public String serialize(){return root.serialize();}
+    String sourceText(){return source;}
     public int depth(){return root.depth();}
     public int length(){return source.length();}
     public int snap(int at){return templates.snapCaret(at);}
@@ -558,6 +559,35 @@ public final class MathIODocument {
             }else if(node.type==Type.SEQUENCE)appendNormalized(normalized,next);
             else normalized.add(next);
         }
+        // A streamed comma is a separator owned by the surrounding ordinary
+        // function, not a character in the numeric child. Preserve nested
+        // nodes while splitting only top-level leaf commas. This makes
+        // ranint(1,6), Pol/Rec and all other multi-argument calls identical
+        // whether entered one key at a time or loaded from existing text.
+        if(node.type==Type.FUNCTION||node.type==Type.GROUP){
+            ArrayList<Node> arguments=new ArrayList<>();
+            ArrayList<String> punctuation=new ArrayList<>();
+            punctuation.add(node.punctuation[0]);
+            for(int k=0;k<normalized.size();k++){
+                Node arg=normalized.get(k);
+                ArrayList<Node> part=new ArrayList<>();
+                for(Node child:arg.children){
+                    String value=child.literal;
+                    if((child.type==Type.TEXT||child.type==Type.OPERATOR)&&value!=null&&value.indexOf(',')>=0){
+                        int from=0;
+                        for(int j=0;j<value.length();j++)if(value.charAt(j)==','){
+                            if(j>from)part.add(new Node(child.type,null,child.start+from,child.start+j,value.substring(from,j),null,Collections.emptyList()));
+                            arguments.add(cloneWithChildren(arg,part));punctuation.add(",");
+                            part=new ArrayList<>();from=j+1;
+                        }
+                        if(from<value.length())part.add(new Node(child.type,null,child.start+from,child.end,value.substring(from),null,Collections.emptyList()));
+                    }else part.add(child);
+                }
+                arguments.add(cloneWithChildren(arg,part));
+                punctuation.add(node.punctuation[k+1]);
+            }
+            return new Node(node.type,node.templateKind,node.start,node.end,node.literal,punctuation.toArray(new String[0]),arguments);
+        }
         return cloneWithChildren(node,normalized);
     }
     private static void appendNormalized(List<Node> nodes,Node next){
@@ -767,6 +797,35 @@ public final class MathIODocument {
             int begin=local-1;
             while(begin>0&&isAtomCharacter(n.literal.charAt(begin-1)))begin--;
             return new Range(n.start+begin,position);
+        }
+        return new Range(position,position);
+    }
+    /** Original physical MathI INS applies the function to the visual
+     * argument on the right. A fraction's numerator-end caret reached by
+     * the manual two-left sequence denotes the complete stacked fraction. */
+    public Range nextAtom(int position){
+        if(position<0||position>source.length())throw new IllegalArgumentException("Invalid caret");
+        if(position==source.length())return new Range(position,position);
+        Node structural=null;
+        for(Node n:allNodes()){
+            if(n.type!=Type.TEMPLATE&&n.type!=Type.GROUP&&n.type!=Type.FUNCTION)continue;
+            boolean fractionEdge=n.type==Type.TEMPLATE&&n.templateKind==MathTemplateTree.Kind.FRACTION
+                &&!n.children.isEmpty()&&n.children.get(0).end==position;
+            if(n.start!=position&&!fractionEdge)continue;
+            if(structural==null||n.end-n.start>structural.end-structural.start)structural=n;
+        }
+        if(structural!=null)return new Range(structural.start,structural.end);
+        for(Node n:allNodes()){
+            Range scientific=scientificNumber(n,position);
+            if(scientific!=null&&scientific.from==position)return scientific;
+        }
+        for(Node n:allNodes()){
+            if(n.type!=Type.TEXT||position<n.start||position>=n.end)continue;
+            int local=position-n.start;
+            if(!isAtomCharacter(n.literal.charAt(local))&&!EsScientificToken.isConstant(n.literal.charAt(local))&&!EsScientificToken.contains(String.valueOf(n.literal.charAt(local))))break;
+            int end=local+1;
+            while(end<n.literal.length()&&isAtomCharacter(n.literal.charAt(end)))end++;
+            return new Range(position,n.start+end);
         }
         return new Range(position,position);
     }

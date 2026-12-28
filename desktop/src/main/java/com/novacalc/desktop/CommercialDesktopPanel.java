@@ -88,6 +88,7 @@ public final class CommercialDesktopPanel extends JPanel {
     }
     // DJ settings use the calculator LCD and existing keys, not Swing input dialogs.
     private JPanel djSelectorPanel;
+    private boolean djSelectorsCompact;
     private final javax.swing.JRadioButton[] roundingButtons=new javax.swing.JRadioButton[4];
     private final javax.swing.JRadioButton[] decimalButtons=new javax.swing.JRadioButton[6];
     private static final int[] PHYSICAL_DECIMALS={4,3,2,1,0,-2};
@@ -101,8 +102,6 @@ public final class CommercialDesktopPanel extends JPanel {
                 java.awt.Graphics2D g=(java.awt.Graphics2D)raw.create();
                 try{
                     g.setRenderingHint(java.awt.RenderingHints.KEY_ANTIALIASING,java.awt.RenderingHints.VALUE_ANTIALIAS_ON);
-                    g.setColor(new Color(23,24,30));g.fillRoundRect(x,y+4,26,6,6,6);
-                    g.setColor(new Color(91,95,107));g.drawLine(x+2,y+3,x+24,y+3);
                     if(((javax.swing.JRadioButton)c).isSelected()){
                         g.setColor(new Color(42,43,50));g.fillRoundRect(x+6,y+1,14,11,5,5);
                         g.setColor(new Color(143,146,157));g.drawRoundRect(x+6,y+1,14,11,5,5);
@@ -121,10 +120,24 @@ public final class CommercialDesktopPanel extends JPanel {
         public int getIconHeight(){return 1;}
         public void paintIcon(java.awt.Component c,java.awt.Graphics g,int x,int y){}
     };
+    private static JPanel mechanicalTrack(){
+        JPanel p=new JPanel(new java.awt.GridLayout(1,0,0,0)){
+            @Override protected void paintComponent(java.awt.Graphics raw){
+                super.paintComponent(raw);
+                if(getHeight()<25||getWidth()<80)return;
+                java.awt.Graphics2D g=(java.awt.Graphics2D)raw.create();
+                StudioTheme.antialias(g);
+                int y=getHeight()/2+4,w=getWidth()-getWidth()/Math.max(2,getComponentCount()),x=(getWidth()-w)/2;
+                g.setColor(new Color(18,20,24));g.fillRoundRect(x,y,w,7,8,8);
+                g.setColor(new Color(99,102,110));g.drawLine(x+2,y,x+w-2,y);
+                g.dispose();
+            }
+        };p.setOpaque(false);return p;
+    }
     private JPanel djSelectors(){
-        JPanel panel=new JPanel(new java.awt.GridLayout(2,1));panel.setOpaque(false);
-        JPanel round=new JPanel(new java.awt.GridLayout(1,0,2,0));round.setOpaque(false);
-        JPanel dec=new JPanel(new java.awt.GridLayout(1,0,2,0));dec.setOpaque(false);
+        JPanel panel=new JPanel(new java.awt.GridLayout(1,2,13,0));panel.setOpaque(false);
+        JPanel round=mechanicalTrack();
+        JPanel dec=mechanicalTrack();
         javax.swing.ButtonGroup rg=new javax.swing.ButtonGroup(),dg=new javax.swing.ButtonGroup();
         String[] rl={"F","CUT","UP","5/4"};String[] dl={"4","3","2","1","0","ADD₂"};
         for(int i=0;i<rl.length;i++){
@@ -141,8 +154,8 @@ public final class CommercialDesktopPanel extends JPanel {
     }
     private int settingsStep; // 0 normal, 1 rounding, 2 decimal precision
     private int settingsChoice;
-    private static final String[] DECIMAL_LABELS={"Floating (F)","ADD2","0","1","2","3","4"};
-    private static final int[] DECIMAL_VALUES={-1,-2,0,1,2,3,4};
+    private static final String[] DECIMAL_LABELS={"4","3","2","1","0","ADD2"};
+    private static final int[] DECIMAL_VALUES={4,3,2,1,0,-2};
     public CommercialDesktopPanel(CommercialCalculator.Model model,
             CommercialDesktopSession sessions,Runnable chooseProfile) {
         super(new java.awt.GridBagLayout());
@@ -227,18 +240,19 @@ public final class CommercialDesktopPanel extends JPanel {
             c.weightx=1;c.weighty=c.gridheight;
             c.fill=GridBagConstraints.BOTH;c.insets=new Insets(2,3,2,3);
             String faceLabel=switch(key){
-                case "AUTO REVIEW" -> "AUTO RVW";case "▲" -> "◂ CHECK";case "▼" -> "CHECK ▸";
+                case "AUTO REVIEW" -> "AUTO RVW";case "▲" -> "▲";case "▼" -> "▼";
                 case "C" -> "C";case "▶" -> "▸";case "+/-" -> "+/−";case "M-" -> "M−";case "-" -> "−";default -> key;
             };
             boolean numeric=key.matches("[0-9.]+")||java.util.Set.of("+","-","×","÷","%","+/-").contains(key);
-            StudioTheme.Key style=java.util.Set.of("AC","C").contains(key)?StudioTheme.Key.ALPHA:
-                "=".equals(key)?StudioTheme.Key.ACCENT:
-                java.util.Set.of("GT","MU").contains(key)?StudioTheme.Key.SECONDARY:
-                numeric?StudioTheme.Key.NUMERIC:StudioTheme.Key.FUNCTION;
+            boolean digit=key.matches("[0-9.]+");
+            StudioTheme.Key style="DISP".equals(key)?StudioTheme.Key.PROFILE_WHITE:
+                "C".equals(key)?(djModel?StudioTheme.Key.PROFILE_ROSE:StudioTheme.Key.PROFILE_PURPLE):
+                "AC".equals(key)&&!djModel?StudioTheme.Key.PROFILE_PURPLE:
+                digit?(djModel?StudioTheme.Key.PROFILE_LIGHT:StudioTheme.Key.PROFILE_GRAY):StudioTheme.Key.PROFILE_DARK;
             JButton button=StudioTheme.button(faceLabel,style);
             button.setName("arcmath.business.key."+key);
             button.getAccessibleContext().setAccessibleName(key);
-            button.setForeground(StudioTheme.TEXT);
+            button.setForeground("DISP".equals(key)?new Color(29,31,32):StudioTheme.TEXT);
             button.setToolTipText(switch(key){
                 case "DISP" -> "DISP: change format; hold after AC to set formats";
                 case "▲" -> "CHECK back; hold to move through the review";
@@ -250,7 +264,7 @@ public final class CommercialDesktopPanel extends JPanel {
             button.setFont(new Font(Font.SANS_SERIF,Font.BOLD,numeric?18:faceLabel.length()>6?10:12));
             String shortCap=switch(key){
                 case "AUTO REVIEW" -> "AUTO";case "CORRECT" -> "CORR";case "GO TO" -> "GO";
-                case "▲" -> "◂";case "▼" -> "▸";default -> faceLabel;
+                case "▲" -> "▲";case "▼" -> "▼";default -> faceLabel;
             };
             button.putClientProperty("arcmath.fullCap",faceLabel);
             button.putClientProperty("arcmath.shortCap",shortCap);
@@ -337,7 +351,11 @@ public final class CommercialDesktopPanel extends JPanel {
                 faceHeader.setPreferredSize(new Dimension(1,header));
                 boolean compact=body.height<425||body.width<270;
                 if(djSelectorPanel!=null){
-                    djSelectorPanel.setPreferredSize(new Dimension(1,32+(int)Math.round(31*density)));
+                    boolean stack=body.width<330||compact;
+                    if(stack!=djSelectorsCompact){djSelectorsCompact=stack;
+                        djSelectorPanel.setLayout(new java.awt.GridLayout(stack?2:1,stack?1:2,stack?0:13,0));
+                    }
+                    djSelectorPanel.setPreferredSize(new Dimension(1,stack?32+(int)Math.round(17*density):28+(int)Math.round(8*density)));
                     for(var group:java.util.List.of(roundingButtons,decimalButtons)){
                         for(var choice:group){
                             boolean icons=!compact;

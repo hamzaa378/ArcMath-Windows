@@ -11,7 +11,7 @@ final class StudioTheme {
         LINE=new Color(55,61,62), TEXT=new Color(233,234,227), MUTED=new Color(174,183,179),
         GOLD=new Color(223,181,119), LCD=new Color(179,196,169), INK=new Color(29,49,39);
     private StudioTheme(){}
-    enum Key { FUNCTION, NUMERIC, ACCENT, SECONDARY, ALPHA }
+    enum Key { FUNCTION, NUMERIC, ACCENT, SECONDARY, ALPHA, PROFILE_DARK, PROFILE_GRAY, PROFILE_LIGHT, PROFILE_GREEN, PROFILE_ROSE, PROFILE_PURPLE, PROFILE_SILVER, PROFILE_GOLD, PROFILE_WHITE }
     static void antialias(Graphics2D g){
         g.setRenderingHint(RenderingHints.KEY_ANTIALIASING,RenderingHints.VALUE_ANTIALIAS_ON);
         g.setRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING,RenderingHints.VALUE_TEXT_ANTIALIAS_ON);
@@ -40,6 +40,15 @@ final class StudioTheme {
         if(w<4||h<8)return;
         Color top,bottom;
         switch(kind){
+            case PROFILE_DARK -> {top=new Color(67,68,70);bottom=new Color(33,34,36);}
+            case PROFILE_GRAY -> {top=new Color(95,96,98);bottom=new Color(62,63,65);}
+            case PROFILE_LIGHT -> {top=new Color(139,142,153);bottom=new Color(94,96,106);}
+            case PROFILE_GREEN -> {top=new Color(163,195,69);bottom=new Color(104,140,34);}
+            case PROFILE_ROSE -> {top=new Color(183,93,113);bottom=new Color(126,52,73);}
+            case PROFILE_PURPLE -> {top=new Color(152,72,137);bottom=new Color(94,39,86);}
+            case PROFILE_SILVER -> {top=new Color(218,222,222);bottom=new Color(110,115,117);}
+            case PROFILE_GOLD -> {top=new Color(238,226,172);bottom=new Color(147,134,82);}
+            case PROFILE_WHITE -> {top=new Color(242,244,239);bottom=new Color(190,191,188);}
             case ACCENT -> {top=new Color(173,128,83);bottom=new Color(111,76,45);}
             case NUMERIC -> {top=new Color(107,114,114);bottom=new Color(58,65,66);}
             case SECONDARY -> {top=new Color(85,81,67);bottom=new Color(51,48,39);}

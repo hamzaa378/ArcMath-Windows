@@ -27,15 +27,16 @@ public final class HF9KeyboardMenuTest {
         keys(s,"2","EXE","TOOLS");ok(Arrays.equals(s.view().lines,new String[]{"Table Range","Define f(x)/g(x)","Table Type","Edit","Recalculate"}),"physical Tools order");
         keys(s,"DOWN","RIGHT");ok(s.view().title.equals("Define f(x)/g(x)"),"RIGHT enters child");
         keys(s,"BACK");ok(s.view().selected==1&&s.view().title.equals("TABLE • TOOLS"),"back restores selected parent");
-        keys(s,"RIGHT","EXE","x","x²");ok(s.view().lines[0].endsWith("x^2▏"),"definition source");
-        keys(s,"LEFT");ok(s.view().lines[0].endsWith("x^▏2"),"actual caret not appended at end");
+        keys(s,"RIGHT","EXE","x","x²");ok(s.view().lines[0].endsWith("x^(2)▏"),"owned exponent definition source");
+        keys(s,"LEFT");ok(s.view().lines[0].endsWith("x^(2▏)"),"LEFT enters owned exponent slot");
         keys(s,"RIGHT","EXE");ok(s.screen()==HardwareModeSession.Screen.ANDROID_TABLE,"single EXE restores Table");
         ok("4".equals(m.storedNumberTable.value(0,1)),"definition recomputes row");
+        s.touchTableCell(0,0); // EXE now advances, explicitly return to original x.
         keys(s,"VARIABLE");ok(s.view().lines.length==9&&s.view().lines[0].startsWith("A="),"VAR shows all nine registers");
-        keys(s,"DOWN","RIGHT");ok(s.view().title.equals("B=")&&Arrays.equals(s.view().lines,new String[]{"Store"}),"VAR B Store child");
+        keys(s,"RIGHT","EXE");ok(s.view().title.equals("B=")&&Arrays.equals(s.view().lines,new String[]{"Store"}),"VAR B Store child");
         keys(s,"EXE");ok(m.variable("B").re==2&&s.screen()==HardwareModeSession.Screen.ANDROID_TABLE,"VAR stores selected cell and returns");
         keys(s,"TOOLS","BACK");ok(s.screen()==HardwareModeSession.Screen.ANDROID_TABLE,"fresh Tools has no stale parent");
-        keys(s,"TOOLS","DOWN","RIGHT","EXE","AC","9","BACK");ok("x^2".equals(m.tableF),"cancel does not commit");
+        keys(s,"TOOLS","DOWN","RIGHT","EXE","AC","9","BACK");ok("x^(2)".equals(m.tableF),"cancel does not commit");
         ok(s.screen()==HardwareModeSession.Screen.ANDROID_TABLE,"cancel returns to table");
         keys(s,"TOOLS","EXE","AC","0","EXE","AC","2","EXE","AC","1","EXE");
         ok(s.view().selected==3&&s.view().lines.length==4,"range Execute row");

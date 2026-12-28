@@ -85,6 +85,14 @@ public final class MathIOEditingSession {
         MathIODocument.Range target=hasSelection()?selection():document.previousAtom(caret);
         commit(document.wrapTemplate(target,kind));
     }
+    public void wrapNext(String function){
+        MathIODocument.Range target=hasSelection()?selection():document.nextAtom(caret);
+        commit(document.wrap(target,function));
+    }
+    public void wrapNextTemplate(MathTemplateTree.Kind kind){
+        MathIODocument.Range target=hasSelection()?selection():document.nextAtom(caret);
+        commit(document.wrapTemplate(target,kind));
+    }
     /** Result of the closing-parenthesis key: leave an existing template's
      * final slot before inserting an unmatched literal delimiter. */
     public void closeTemplate(){

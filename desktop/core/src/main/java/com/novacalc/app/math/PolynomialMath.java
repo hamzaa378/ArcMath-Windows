@@ -2,10 +2,64 @@ package com.novacalc.app.math;
 
 import java.util.Arrays;
 import java.util.Comparator;
+import java.math.BigDecimal;
+import java.math.MathContext;
 
 /** Polynomial roots up to degree eight, with complex answers and residual checks. */
 public final class PolynomialMath {
     private PolynomialMath() {}
+    public record QuadraticSolution(Complex[] roots,boolean repeated){}
+    /** Stable quadratic solver with the exact decimal discriminant of the
+     * entered coefficients. Independent of the iterative high-degree solver. */
+    public static QuadraticSolution quadraticDecimal(BigDecimal a,BigDecimal b,BigDecimal c,boolean es){
+        return quadraticDecimal(a,b,c,es,false);
+    }
+    public static QuadraticSolution quadraticDecimal(BigDecimal a,BigDecimal b,BigDecimal c,boolean es,boolean provenRepeated){
+        if(a==null||b==null||c==null||a.signum()==0)throw new IllegalArgumentException("Leading coefficient cannot be zero");
+        MathContext mc=MathContext.DECIMAL128;
+        BigDecimal two=BigDecimal.valueOf(2),four=BigDecimal.valueOf(4);
+        BigDecimal denominator=a.multiply(two);
+        BigDecimal discriminant=b.multiply(b).subtract(a.multiply(c).multiply(four));
+        if(discriminant.signum()==0||provenRepeated){
+            Complex z=Complex.physicalDecimal(b.negate().divide(denominator,mc),es);
+            return new QuadraticSolution(new Complex[]{z,z},true);
+        }
+        if(discriminant.signum()<0){
+            double real=b.negate().divide(denominator,mc).doubleValue();
+            double imag=discriminant.negate().sqrt(mc).divide(denominator.abs(),mc).doubleValue();
+            return new QuadraticSolution(new Complex[]{new Complex(real,imag),new Complex(real,-imag)},false);
+        }
+        BigDecimal root=discriminant.sqrt(mc);
+        BigDecimal q=b.add(b.signum()<0?root.negate():root).negate().divide(two);
+        Complex z1=Complex.physicalDecimal(q.divide(a,mc),es),z2=Complex.physicalDecimal(c.divide(q,mc),es);
+        // Preserve the actual +/- formula order even if binary64 rounds
+        // distinct decimal roots to the same visible floating value.
+        BigDecimal d1=z1.decimalValue(),d2=z2.decimalValue();
+        boolean firstIsPlus=a.signum()>0?d1.compareTo(d2)>=0:d1.compareTo(d2)<=0;
+        return new QuadraticSolution(firstIsPlus?new Complex[]{z1,z2}:new Complex[]{z2,z1},false);
+    }
+    public static BigDecimal cubicDiscriminant(BigDecimal a,BigDecimal b,BigDecimal c,BigDecimal d){
+        return a.multiply(b).multiply(c).multiply(d).multiply(BigDecimal.valueOf(18))
+            .subtract(b.pow(3).multiply(d).multiply(BigDecimal.valueOf(4)))
+            .add(b.pow(2).multiply(c.pow(2)))
+            .subtract(a.multiply(c.pow(3)).multiply(BigDecimal.valueOf(4)))
+            .subtract(a.pow(2).multiply(d.pow(2)).multiply(BigDecimal.valueOf(27)));
+    }
+    public static Complex[] cubicRepeatedDecimal(BigDecimal a,BigDecimal b,BigDecimal c,BigDecimal d,boolean es){
+        if(a.signum()==0)throw new IllegalArgumentException("Leading coefficient cannot be zero");
+        if(cubicDiscriminant(a,b,c,d).signum()!=0)return null;
+        BigDecimal delta=b.pow(2).subtract(a.multiply(c).multiply(BigDecimal.valueOf(3)));
+        MathContext mc=MathContext.DECIMAL128;
+        if(delta.signum()==0)return new Complex[]{Complex.physicalDecimal(b.negate().divide(a.multiply(BigDecimal.valueOf(3)),mc),es)};
+        // Double root R and remaining simple root S. Keep S in a single exact
+        // rational operation to avoid subtracting two rounded large terms.
+        BigDecimal numerator=a.multiply(d).multiply(BigDecimal.valueOf(9)).subtract(b.multiply(c));
+        BigDecimal denominator=delta.multiply(BigDecimal.valueOf(2));
+        BigDecimal repeated=numerator.divide(denominator,mc);
+        BigDecimal simple=b.negate().multiply(denominator).subtract(a.multiply(numerator).multiply(BigDecimal.valueOf(2)))
+            .divide(a.multiply(denominator),mc);
+        return new Complex[]{Complex.physicalDecimal(repeated.min(simple),es),Complex.physicalDecimal(repeated.max(simple),es)};
+    }
     // Coefficients highest degree first.
     public static Complex[] roots(double... coefficients) {
         if(coefficients==null||coefficients.length<2||coefficients.length>9)throw new IllegalArgumentException("Degree must be 1–8");

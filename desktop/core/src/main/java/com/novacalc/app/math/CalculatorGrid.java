@@ -12,6 +12,7 @@ public final class CalculatorGrid {
     private int row, column;
     private boolean typing;
     private String draft="";
+    private int draftCaret;
 
     public CalculatorGrid(int rows, String... headings) {
         if(rows<1 || rows>4 || headings==null || headings.length<1 || headings.length>9)
@@ -30,6 +31,12 @@ public final class CalculatorGrid {
     public int row(){return row;}
     public int column(){return column;}
     public boolean editing(){return typing;}
+    public int draftCaret(){return typing?draftCaret:0;}
+    public String draftTextWithCaret(){return typing?draft.substring(0,draftCaret)+"│"+draft.substring(draftCaret):text(row,column);}
+    public void setDraft(String value,int caret){
+        if(value==null||value.length()>48||caret<0||caret>value.length())throw new IllegalArgumentException("Invalid cell draft");
+        typing=true;draft=value;draftCaret=caret;
+    }
     public String text(int r,int c){return r==row&&c==column&&typing?draft:cells[r][c];}
     public void select(int r,int c){
         if(r<0||r>=rows||c<0||c>=columns)throw new IllegalArgumentException("Cell out of bounds");
@@ -54,32 +61,32 @@ public final class CalculatorGrid {
     }
     public void insert(String token){
         if(token==null||token.isEmpty())return;
-        if(!typing){typing=true;draft="";}
+        if(!typing){typing=true;draft="";draftCaret=0;}
         if(draft.length()+token.length()>48)throw new IllegalArgumentException("Cell entry too long");
-        draft+=token;
+        draft=draft.substring(0,draftCaret)+token+draft.substring(draftCaret);draftCaret+=token.length();
     }
     public void delete(){
-        if(!typing){draft=cells[row][column];typing=true;}
-        if(!draft.isEmpty())draft=draft.substring(0,draft.length()-1);
+        if(!typing){draft=cells[row][column];typing=true;draftCaret=draft.length();}
+        if(draftCaret>0){draft=draft.substring(0,draftCaret-1)+draft.substring(draftCaret);draftCaret--;}
     }
-    public void clearCell(){typing=true;draft="";}
+    public void clearCell(){typing=true;draft="";draftCaret=0;}
     /** Reset all coefficients to a profile-specific constant (Ratio=1, Equation=0). */
     public void fillAll(String value){
         if(value==null||value.isEmpty())throw new IllegalArgumentException("Invalid initial coefficient");
         for(int r=0;r<rows;r++)for(int c=0;c<columns;c++)cells[r][c]=value;
-        row=column=0;typing=false;draft="";
+        row=column=0;typing=false;draft="";draftCaret=0;
     }
     public void clearAll(){
         for(int r=0;r<rows;r++)for(int c=0;c<columns;c++)cells[r][c]="0";
-        row=column=0;typing=false;draft="";
+        row=column=0;typing=false;draft="";draftCaret=0;
     }
     public void set(int r,int c,String value){
         if(value==null)throw new IllegalArgumentException("Null cell");
-        select(r,c);cells[r][c]=value;typing=false;draft="";
+        select(r,c);cells[r][c]=value;typing=false;draft="";draftCaret=0;
     }
-    public void discardDraft(){typing=false;draft="";}
+    public void discardDraft(){typing=false;draft="";draftCaret=0;}
     public void commit(){
-        if(typing){cells[row][column]=draft.trim().isEmpty()?"0":draft;typing=false;draft="";}
+        if(typing){cells[row][column]=draft.trim().isEmpty()?"0":draft;typing=false;draft="";draftCaret=0;}
     }
     public double[][] values(ToDoubleFunction<String> evaluator){
         commit();double[][] values=new double[rows][columns];
@@ -98,6 +105,6 @@ public final class CalculatorGrid {
                 if(!Double.isFinite(values[r][c]))throw new IllegalArgumentException("Non-finite value");
                 cells[r][c]=Double.toString(values[r][c]);
             }
-        }typing=false;draft="";row=column=0;
+        }typing=false;draft="";draftCaret=0;row=column=0;
     }
 }

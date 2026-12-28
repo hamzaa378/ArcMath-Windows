@@ -7,6 +7,8 @@ package com.novacalc.app.math;
 public final class EsScientificToken {
     private EsScientificToken(){}
     private static final int CONSTANT=0xE100, CONVERSION=0xE140;
+    public static final char EULER='\uE182';
+    public static String euler(){return String.valueOf(EULER);}
     private static final String[] SYMBOLS={
         "mₚ","mₙ","mₑ","mμ","a₀","h","μN","μB","ℏ","α","re","λC","γp","λCp","λCn","R∞",
         "u","μp","μe","μn","μμ","F","e","NA","k","Vm","R","c₀","c₁","c₂","σ","ε₀","μ₀",
@@ -36,15 +38,22 @@ public final class EsScientificToken {
     };
     public static double value(char c){return VALUES_2014[c-CONSTANT];}
     public static int code(char c){return c-CONVERSION+1;}
-    public static boolean contains(String value){return value!=null&&value.chars().anyMatch(c->isConstant((char)c)||isConversion((char)c));}
+    public static boolean contains(String value){return value!=null&&(value.contains("pow10(")||value.chars().anyMatch(c->isConstant((char)c)||isConversion((char)c)||c==SexagesimalMath.ENTRY||c==EULER||EngineeringSymbols.isToken((char)c)||CwScientificToken.isToken((char)c)||PhysicalPowerToken.isToken((char)c)||PhysicalRandomToken.isToken((char)c)||c==SheetMath.IMPLICIT_E.charAt(0)));}
     public static String display(String value){
         if(value==null||!contains(value))return value;
         StringBuilder out=new StringBuilder();
         for(char c:value.toCharArray()){
             if(isConstant(c))out.append(SYMBOLS[c-CONSTANT]);
             else if(isConversion(c))out.append(EsMetricConversions.commandLabel(code(c)));
+            else if(c==SexagesimalMath.ENTRY)out.append('°');
+            else if(c==EULER)out.append('e');
+            else if(EngineeringSymbols.isToken(c))out.append(EngineeringSymbols.label(c));
+            else if(CwScientificToken.isToken(c))out.append(CwScientificToken.label(c));
+            else if(PhysicalPowerToken.isToken(c))out.append(PhysicalPowerToken.label(c));
+            else if(PhysicalRandomToken.isToken(c))out.append("Ran#");
+            else if(c==SheetMath.IMPLICIT_E.charAt(0))out.append("E");
             else out.append(c);
         }
-        return out.toString();
+        return out.toString().replace("pow10(","10^(");
     }
 }

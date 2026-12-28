@@ -26,8 +26,9 @@ public class ShiftedQuadraticKeyProbe {
    String[] x1=ans(a,"11",3),x2=ans(a,"11",4);
    System.out.println("CW x̂₁: "+Arrays.toString(x1));
    System.out.println("CW x̂₂: "+Arrays.toString(x2));
-   ok(x1.length>1&&x1[1].equals("= 99999996"),"physical CW estimated x 1");
-   ok(x2.length>1&&x2[1].equals("= 100000002"),"physical CW estimated x 2");
+   // Original statistical formula defines x-hat1 as the plus-root branch.
+   ok(x1.length>1&&x1[1].equals("= 100000002"),"physical CW estimated x 1");
+   ok(x2.length>1&&x2[1].equals("= 99999996"),"physical CW estimated x 2");
   });System.exit(0);
  }
 }

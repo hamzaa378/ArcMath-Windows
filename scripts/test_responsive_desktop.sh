@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-JAR="$ROOT/desktop/dist/ArcMathStudio-Desktop-v4.26.22.jar"
+VERSION="$(tr -d '\r\n' < "$ROOT/VERSION")"
+JAR="$ROOT/desktop/dist/ArcMathStudio-Desktop-v$VERSION.jar"
 [[ -f "$JAR" ]] || bash "$ROOT/scripts/build_desktop.sh"
 EVIDENCE=""
 if [[ $# -gt 0 ]]; then mkdir -p "$1"; EVIDENCE="$(cd "$1" && pwd)"; fi

@@ -89,16 +89,17 @@ public final class PhysicalLcdParityAudit {
             var a=cw("Table");cwTableFunctions(a);cwRange(a,"1","5","1");
             cap(a,"9","AC");equalsText("1",hw(a).view().grid.values[0][0]);
             cap(a,"1","÷","0","EXE");
-            demand(hw(a).view().footer.startsWith("ERROR"),"bad division was not rejected");
+            demand(hw(a).androidFlow().stage()==AndroidModeFlow.Stage.FORM_ERROR&&hw(a).view().lines[0].equals("Math ERROR"),"bad division was not rejected");
             equalsText("1",hw(a).androidFlow().numberTable().value(0,0));
-            cap(a,"BACK");equalsText("1",hw(a).view().grid.selectedValue);
+            cap(a,"BACK","AC");equalsText("1",hw(a).view().grid.selectedValue);
         });
         test("CW TABLE previous row EXE/+ and minus use the configured step without a draft",()->{
             var a=cw("Table");cwTableFunctions(a);cwRange(a,"1","3","1");
-            cap(a,"DOWN","3","EXE");keys(a,"−");
+            cap(a,"DOWN","3","EXE","UP");keys(a,"−");
             equalsText("0",hw(a).view().grid.values[1][0]);
             cap(a,"EXE");equalsText("2",hw(a).view().grid.values[1][0]);
-            cap(a,"+");equalsText("2",hw(a).view().grid.values[1][0]);
+            demand(hw(a).view().grid.selectedRow==2,"EXE advances to next x row");
+            cap(a,"+");equalsText("3",hw(a).view().grid.values[2][0]);
             demand(hw(a).androidFlow().stage()==AndroidModeFlow.Stage.TABLE,"step triggered a form");
         });
         test("CW TABLE pointer selects x/result cells without a surprise editor; result cells stay read-only",()->{
@@ -153,7 +154,7 @@ public final class PhysicalLcdParityAudit {
             click(a.physicalFace(),190,171);demand(hw(a).view().grid.selectedColumn==1,"read-only table tap did not select");
             cap(a,"7","=");equalsText("0.75",hw(a).view().grid.values[1][1]);
             paintNamed(a,shots,"ES-table-three-rows");
-            cap(a,"AC");line(a,0,"f(X)=x^2+1/2▏");
+            cap(a,"AC");line(a,0,"f(X)=x^(2)+1/2▏");
         });
         test("ES STAT two-column type and command menus map actual LCD tap positions",()->{
             var a=es(2);click(a.physicalFace(),272,132);
@@ -215,7 +216,7 @@ public final class PhysicalLcdParityAudit {
             sequence(a,"EXE","1","2","3");keys(a,"UP","UP","UP","RIGHT");sequence(a,"EXE","1","4","9");
             cap(a,"OK");row(a,2);row(a,1);cap(a,"4","CATALOG");row(a,0);row(a,3);
             demand(java.util.Arrays.equals(hw(a).view().lines,new String[]{"a","b","c","x̂₁","x̂₂","ŷ"}),"wrong quadratic catalog");
-            row(a,4);cap(a,"EXE");line(a,1,"= 2");
+            row(a,4);cap(a,"EXE");line(a,1,"= -2"); // x-hat 2 is the documented minus-root branch.
         });
         test("CW STAT normal standardization is a postfix key command",()->{
             var a=cw("Statistics");cap(a,"OK");sequence(a,"EXE","1","3");cap(a,"OK");row(a,1);

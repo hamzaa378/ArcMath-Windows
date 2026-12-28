@@ -141,9 +141,9 @@ public final class V4276PhysicalInputParityTest {
         keys(b,"FORMAT","FORMAT");answer(b,"11");keys(b,"AC","FORMAT","SHIFT","4","EXE");answer(b,BaseNPhysical.pad(10,BaseNMath.Base.HEX,true));
         keys(b,"FORMAT","2");answer(b,"Math ERROR");keys(b,"AC");answer(b,BaseNPhysical.pad(0,BaseNMath.Base.BIN,true));
         keys(b,"1","CATALOG","MENU_PICK:1","MENU_PICK:1","A",")"); // invalid implicit adjacency rejected only on execution
-        keys(b,"AC","CATALOG","MENU_PICK:1","MENU_PICK:1","A",")","EXE");answer(b,BaseNPhysical.pad(10,BaseNMath.Base.BIN,true));
+        keys(b,"AC","CATALOG","MENU_PICK:1","MENU_PICK:1","A","EXE");answer(b,BaseNPhysical.pad(10,BaseNMath.Base.BIN,true));
         keys(b,"ON");answer(b,BaseNPhysical.pad(0,BaseNMath.Base.BIN,true));
-        HardwareModeSession t=mode(m,"Table");keys(t,"2","EXE","DOWN","+");ok(m.storedNumberTable.value(1,0).equals("3"),"Table step up");keys(t,"DOWN","−");ok(m.storedNumberTable.value(2,0).equals("2"),"Table step down");keys(t,"RIGHT","EXE");ok(t.screen()==HardwareModeSession.Screen.ANDROID_TABLE,"Result cell read only");
+        HardwareModeSession t=mode(m,"Table");keys(t,"2","EXE","+");ok(m.storedNumberTable.value(1,0).equals("3"),"Table step up following EXE advance");keys(t,"DOWN","−");ok(m.storedNumberTable.value(2,0).equals("2"),"Table step down");keys(t,"RIGHT","EXE");ok(t.screen()==HardwareModeSession.Screen.ANDROID_TABLE,"Result cell read only");
         HardwareModeSession st=mode(m,"Statistics");keys(st,"EXE");m.storeVariable("d",Complex.real(7));keys(st,"SHIFT","1","EXE");ok(st.statisticsTable().value(0,0)==7.0&&!m.shift(),"CW SHIFT 1 inserts D, not ES STAT menu");keys(st,"EXE");ok(st.screen()==HardwareModeSession.Screen.STAT_OPTIONS,"Blank EXE opens STAT options");
         m.switchCalculatorProfile(CalculatorProfile.ES);b=mode(m,"BASE-N");keys(b,"xʸ","(-)","=");answer(b,BaseNPhysical.pad(10,BaseNMath.Base.HEX,false));keys(b,"log");answer(b,BaseNPhysical.pad(10,BaseNMath.Base.BIN,false));keys(b,"x²");answer(b,"10");
         Path tmp=Files.createTempDirectory("arcmath-v4276-test");

@@ -140,7 +140,7 @@ public final class CatalogModel {
         categories.add(group("Angle/Coord/Sexa",
                 insertion("Degrees","°"),insertion("Radians","ʳ"),
                 insertion("Gradians","ᵍ"),insertion("Rect to Polar","Pol("),
-                insertion("Polar to Rect","Rec("),insertion("Degs Mins Secs","°")));
+                insertion("Polar to Rect","Rec("),insertion("Degs Mins Secs",SexagesimalMath.entry())));
         categories.add(group("Hyperbolic/Trig",
                 insertion("sinh","sinh("),insertion("cosh","cosh("),insertion("tanh","tanh("),
                 insertion("sinh⁻¹","asinh("),insertion("cosh⁻¹","acosh("),insertion("tanh⁻¹","atanh("),
@@ -156,21 +156,56 @@ public final class CatalogModel {
         categories.add(constants());
         categories.add(conversions());
         categories.add(group("Other",
-                insertion("Ans","ans"),insertion("π","π"),insertion("e","exp(1)"),
+                insertion("Ans","ans"),insertion("π","π"),insertion("e",EsScientificToken.euler()),
                 insertion("√(","sqrt("),insertion("x√(","root("),
                 insertion("x⁻¹","^(-1)"),insertion("x²","^2"),insertion("^(","^("),
                 insertion("Negative","-"),insertion(",",","),
                 insertion("(","("),insertion(")",")")));
         return group("CATALOG",categories.toArray(new Item[0]));
     }
+    /** Narrow the general/Advanced inventory to the documented physical
+     * input screen and input family. Keep the underlying legacy inventory
+     * intact: the desktop Advanced profile still offers its extensions. */
+    public static Item physicalView(Item root,boolean naturalInput,boolean coordinateCalculation){
+        Item result=physicalNode(root,naturalInput,coordinateCalculation,false);
+        return result==null?group("CATALOG"):result;
+    }
+    private static Item physicalNode(Item item,boolean natural,boolean coord,boolean complexGroup){
+        if(!item.isGroup()){
+            if(item.action!=null&&item.action.startsWith("CAT_CONST:")){
+                String[] parts=item.action.substring(10).split(":");String token=CwScientificToken.constant(Integer.parseInt(parts[0]),Integer.parseInt(parts[1]));
+                return insertion(CwScientificToken.label(token.charAt(0)),token);
+            }
+            if(item.action!=null&&item.action.startsWith("CAT_CONVERT:")){
+                String[] parts=item.action.substring(12).split(":");return insertion(item.label,CwScientificToken.conversion(Integer.parseInt(parts[0]),Integer.parseInt(parts[1])));
+            }
+            if(item.action!=null&&item.action.startsWith("INSERT:*1e"))
+                return insertion(item.label,EngineeringSymbols.token(Integer.parseInt(item.action.substring("INSERT:*1e".length()))));
+            if("INSERT:rand".equals(item.action))return insertion(item.label,PhysicalRandomToken.token());
+            if("INSERT:^(-1)".equals(item.action)||"INSERT:^-1".equals(item.action))return insertion(item.label,PhysicalPowerToken.token(-1));
+            if(!natural&&"INSERT:^2".equals(item.action))return insertion(item.label,PhysicalPowerToken.token(2));
+            if(!natural&&"INSERT:^3".equals(item.action))return insertion(item.label,PhysicalPowerToken.token(3));
+            if(!natural&&"INSERT:logab(".equals(item.action))return null;
+            if(!coord&&("INSERT:Pol(".equals(item.action)||"INSERT:Rec(".equals(item.action)))return null;
+            if(complexGroup&&item.label.equals("Absolute Value"))return null;
+            if(complexGroup&&item.label.equals("Polar Form"))return leaf("∠",item.action);
+            return item;
+        }
+        List<Item> children=new ArrayList<>();
+        for(Item child:item.children){
+            Item next=physicalNode(child,natural,coord,item.label.equals("Complex"));
+            if(next!=null)children.add(next);
+        }
+        return children.isEmpty()?null:group(item.label,children.toArray(new Item[0]));
+    }
     /** Original CW Solver offers the Equation equals token; random and
-     * calculation-analysis commands excluded by the Solver reference. */
+     * summation are excluded, but derivative and integration remain available. */
     public static Item solver(){
         List<Item> items=new ArrayList<>();
         items.add(group("Equation",insertion("=","=")));
         for(Item category:root("Calculate",true).children){
             if(category.label.equals("Func Analysis")){
-                items.add(group("Func Analysis",insertion("Logarithm(logab)","logab("),
+                items.add(group("Func Analysis",leaf("Derivative(d/dx)","DERIVATIVE"),leaf("Integration(∫)","INTEGRAL"),insertion("Logarithm(logab)","logab("),
                     insertion("Logarithm(log)","log("),insertion("Natural Logarithm","ln(")));
             }else if(category.label.equals("Probability")){
                 List<Item> valid=new ArrayList<>();

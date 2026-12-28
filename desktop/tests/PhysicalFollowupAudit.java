@@ -67,13 +67,15 @@ public final class PhysicalFollowupAudit {
    demand(a.hardwareSession().fullText().contains("$"),"absolute reference symbol in draft");
    cap(a,"AC");
   });
-  test("CW spreadsheet formulas evaluate live stored variables and f/g definitions",()->{
+  test("CW spreadsheet formulas require explicit Recalculate after external variable and f/g changes",()->{
    var a=ModeInputOutputAudit.cw("Spreadsheet");
    a.model().defineFunction(true,"x^2");a.model().storeVariable("A",Complex.real(2));
    var sheet=a.hardwareSession().androidFlow().sheet();sheet.put("A1","=f(3)+A");
    demand(sheet.displayed("A1")==11,"f(3)+A = 11");
    a.model().defineFunction(true,"x+1");a.model().storeVariable("A",Complex.real(5));
-   demand(sheet.displayed("A1")==9,"live functions/variables update result");
+   demand(sheet.displayed("A1")==11,"external change requires Recalculate in original CW");
+   sheet.recalculate();
+   demand(sheet.displayed("A1")==9,"explicit Recalculate uses live functions/variables");
   });
   test("CW Solver Equation CATALOG equals path works and menu cancel preserves draft",()->{
    var a=ModeInputOutputAudit.cw("Equation");ModeInputOutputAudit.row(a,2);

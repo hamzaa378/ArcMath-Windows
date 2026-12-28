@@ -27,7 +27,7 @@ public class RealModeIsolationAudit {
      evaluate(a,"f(3)",true);demand(a.model().errorState()!=null,"registered function cannot smuggle a nonreal intermediate");
      cap(a,"AC");ModeInputOutputAudit.mode(a,java.util.Arrays.asList(a.model().modes()).indexOf("Statistics"));
      cap(a,"EXE");cap(a,"5","+");a.model().storeVariable("A",new Complex(1,2));
-     cap(a,"VARIABLE","RIGHT","EXE","EXE");
+     cap(a,"VARIABLE","EXE","EXE","EXE");
      demand(a.hardwareSession().statisticsTable().value(0,0)==null,"invalid complex observation not stored");
    });
    test("Advanced ordinary shared AST retains complex computation ability",()->{

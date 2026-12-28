@@ -7,12 +7,14 @@ public final class MathBoxTable {
     public enum View { LIST, FREQUENCY_SUM, FREQUENCY_DIFF }
     public final CWMath.Simulation source;
     public final View view;
-    private int row=0,col=0;
-    public MathBoxTable(CWMath.Simulation source,View view){
+    private int row=0,col=0,physicalFirstRow=0;
+    private final boolean physical;
+    public MathBoxTable(CWMath.Simulation source,View view){this(source,view,false);}
+    public MathBoxTable(CWMath.Simulation source,View view,boolean physical){
         if(source==null||view==null)throw new IllegalArgumentException("Simulation and view required");
         if(view==View.FREQUENCY_DIFF&&(!source.dice||source.units!=2))
             throw new IllegalArgumentException("Two dice required for difference frequency");
-        this.source=source;this.view=view;
+        this.source=source;this.view=view;this.physical=physical;if(physical&&view!=View.LIST)col=2;
     }
     public int rows(){return view==View.LIST?source.trials:source.frequency(view==View.FREQUENCY_DIFF).length;}
     public int columns(){
@@ -36,7 +38,7 @@ public final class MathBoxTable {
             int idx=r+source.firstOutcome(view==View.FREQUENCY_DIFF);
             if(c==0)return Integer.toString(idx);
             if(c==1)return Integer.toString(freq[r]);
-            return formatFraction(freq[r],source.trials);
+            return physical?new DisplayFormat(DisplayFormat.Mode.NORM2,4).format(relativeValue(r)):formatFraction(freq[r],source.trials);
         }
         if(c==0)return Integer.toString(r+1);
         if(c<=source.units){
@@ -45,6 +47,12 @@ public final class MathBoxTable {
         }
         if(source.dice&&source.units==2&&c==4)return Integer.toString(source.differenceAt(r));
         return Integer.toString(source.sumAt(r));
+    }
+    public Complex relativeValue(int r){
+        if(view==View.LIST||r<0||r>=rows())throw new IllegalArgumentException("Relative frequency cell required");
+        int numerator=source.frequency(view==View.FREQUENCY_DIFF)[r];
+        return Complex.physicalDecimal(java.math.BigDecimal.valueOf(numerator),false)
+            .div(Complex.physicalDecimal(java.math.BigDecimal.valueOf(source.trials),false));
     }
     public int row(){return row;}
     public int column(){return col;}
@@ -56,6 +64,11 @@ public final class MathBoxTable {
     }
     public int firstVisibleRow(int capacity){
         if(capacity<1)throw new IllegalArgumentException("Capacity must be positive");
+        if(physical){
+            if(row<physicalFirstRow)physicalFirstRow=row;
+            else if(row>=physicalFirstRow+capacity)physicalFirstRow=row-capacity+1;
+            return physicalFirstRow=Math.max(0,Math.min(physicalFirstRow,Math.max(0,rows()-capacity)));
+        }
         return Math.max(0,Math.min(rows()-capacity,row-1));
     }
     public int firstVisibleColumn(int capacity){

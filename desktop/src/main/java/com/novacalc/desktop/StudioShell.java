@@ -21,6 +21,10 @@ final class StudioShell extends JPanel {
         {"Graphing, symbolic","math and engineering","tools."}};
     record Entry(String expression,String result){}
     private final JPanel strip=new JPanel(new BorderLayout(10,0));
+    private final JPanel stripControls=new JPanel(new FlowLayout(FlowLayout.RIGHT,6,0));
+    private final JButton settingsButton=StudioTheme.button("Settings",StudioTheme.Key.FUNCTION);
+    private final JButton touchButton=StudioTheme.button("Touch",StudioTheme.Key.FUNCTION);
+    private Runnable touchToggle=()->{};
     private final JPanel stage=new JPanel(new BorderLayout(12,0));
     private final JPanel intro=new JPanel();
     private final JPanel history=new JPanel(new BorderLayout(0,12));
@@ -70,10 +74,13 @@ final class StudioShell extends JPanel {
             b.addActionListener(e->choose.accept(PROFILES[index]));
             tabs[i]=b;group.add(b);tabRow.add(b);
         }
-        JButton button=StudioTheme.button("Settings",StudioTheme.Key.FUNCTION);
-        button.setName("arcmath.settings");button.setPreferredSize(new Dimension(101,36));
-        button.addActionListener(e->settings.accept(button,e));
-        strip.add(tabRow,BorderLayout.CENTER);strip.add(button,BorderLayout.EAST);
+        settingsButton.setName("arcmath.settings");settingsButton.setPreferredSize(new Dimension(101,36));
+        settingsButton.addActionListener(e->settings.accept(settingsButton,e));
+        touchButton.setName("arcmath.touchToggle");touchButton.setPreferredSize(new Dimension(72,36));
+        touchButton.addActionListener(e->touchToggle.run());updateTouchButton();
+        stripControls.setOpaque(false);
+        stripControls.add(touchButton);stripControls.add(settingsButton);
+        strip.add(tabRow,BorderLayout.CENTER);strip.add(stripControls,BorderLayout.EAST);
         stage.setOpaque(false);stage.setBorder(BorderFactory.createEmptyBorder(12,16,12,16));
         intro.setOpaque(false);intro.setLayout(new BoxLayout(intro,BoxLayout.Y_AXIS));intro.setPreferredSize(new Dimension(145,1));
         history.setName("arcmath.history");history.setBackground(StudioTheme.PANEL);
@@ -96,7 +103,10 @@ final class StudioShell extends JPanel {
     }
     @Override public void doLayout(){
         adapt();super.doLayout();strip.doLayout();
-        int slot=Math.max(1,(strip.getWidth()-strip.getInsets().left-strip.getInsets().right-131)/tabs.length);
+        // Allocate labels from the actual responsive tab-row width after the
+        // Touch/Fit and Settings controls receive their own minimum targets.
+        tabs[0].getParent().doLayout();
+        int slot=Math.max(1,tabs[0].getWidth());
         for(int i=0;i<tabs.length;i++){
             String numbered="0"+PROFILE_DIGITS[i]+"   "+NAMES[i], caption=COMPACT[i];
             var metrics=tabs[i].getFontMetrics(tabs[i].getFont());
@@ -118,6 +128,12 @@ final class StudioShell extends JPanel {
     }
     void setExpanded(boolean value){if(expanded!=value){expanded=value;adapt();}updateTouchMinimum();}
     boolean isLargeKeys(){return touchViewport!=null;}
+    void setTouchToggleAction(Runnable toggle){touchToggle=java.util.Objects.requireNonNull(toggle);}
+    private void updateTouchButton(){
+        touchButton.setText(isLargeKeys()?"Fit":"Touch");
+        String purpose=isLargeKeys()?"Fit calculator to window":"Large keys / touch view";
+        touchButton.setToolTipText(purpose);touchButton.getAccessibleContext().setAccessibleName(purpose);
+    }
     TouchViewport touchViewport(){return touchViewport;}
     void setLargeKeys(boolean enabled,java.util.function.Supplier<Component> face,java.util.function.Supplier<Component> panel,Runnable fit){
         if(enabled==isLargeKeys())return;
@@ -129,7 +145,7 @@ final class StudioShell extends JPanel {
             stage.remove(touchViewport);touchViewport.release();touchViewport=null;
             stage.add(content,BorderLayout.CENTER);
         }
-        adapt();revalidate();repaint();
+        updateTouchButton();adapt();revalidate();repaint();
     }
     private void updateTouchMinimum(){
         if(touchViewport==null)return;
@@ -141,6 +157,10 @@ final class StudioShell extends JPanel {
     }
     private void adapt(){
         int w=getWidth()>0?getWidth():1150;
+        Dimension touchSize=new Dimension(w<650?54:72,36);
+        Dimension settingsSize=new Dimension(w<650?76:101,36);
+        if(!touchButton.getPreferredSize().equals(touchSize))touchButton.setPreferredSize(touchSize);
+        if(!settingsButton.getPreferredSize().equals(settingsSize))settingsButton.setPreferredSize(settingsSize);
         strip.setVisible(!immersive);intro.setVisible(!immersive&&!expanded&&!isLargeKeys()&&w>=1150);
         history.setVisible(!immersive&&!isLargeKeys()&&historyEnabled&&canDockHistory());
         int vertical=immersive?0:10,horizontal=immersive?0:14;

@@ -36,7 +36,8 @@ public final class RegisterLcdAudit {
         test("CW Matrix Edit and Define New, no invented View item",()->{
             var a=cw("Matrix");seed(a);cap(a,"TOOLS");row(a,0);
             demand(Arrays.equals(hw(a).view().lines,new String[]{"Edit","Define New"}),"incorrect stored register menu");
-            row(a,0);equalsText("2.0",hw(a).view().grid.values[0][0]);
+            // Physical Norm display omits a binary64 storage-only trailing .0.
+            row(a,0);equalsText("2",hw(a).view().grid.values[0][0]);
         });
         test("CW Matrix last EXE commits but stays in bracket editor",()->{
             var a=cw("Matrix");cap(a,"VARIABLE");row(a,0);row(a,2);

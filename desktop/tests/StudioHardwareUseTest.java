@@ -84,9 +84,9 @@ public final class StudioHardwareUseTest {
         }
         size(app,1100,790);select(app,CalculatorProfile.CW);
         cap(app,"AC","2","+","3","EXE","AC","8","×","2","EXE","UP");
-        ok(app.model().fullResult().equals("16"),"CW replay newest");
-        cap(app,"UP");ok(app.model().fullResult().equals("5")&&app.model().answer().re==16,"CW previous result leaves Ans intact");
-        cap(app,"DOWN","LEFT","4","EXE");
+        ok(app.model().fullResult().equals("5")&&app.model().answer().re==16,"CW previous result leaves Ans intact");
+        cap(app,"DOWN");ok(app.model().fullResult().equals("16"),"CW replay newer");
+        cap(app,"LEFT","PAGE_UP","4","EXE");
         ok(app.model().answer().re==96,"CW recalled expression editable through arrows");
         cap(app,"SHIFT","AC");ok(!app.model().isPowered(),"CW SHIFT AC switches off");
         var power=app.physicalFace().physicalKeys().stream().filter(k->k.action.equals("ON")).findFirst().orElseThrow();
@@ -99,7 +99,8 @@ public final class StudioHardwareUseTest {
         select(app,CalculatorProfile.ES);
         cap(app,"AC","4","x⁻¹","=");ok(Math.abs(app.model().answer().re-.25)<1e-12,"ES x inverse key");
         cap(app,"AC","5","SHIFT","x⁻¹","=");ok(app.model().answer().re==120,"ES factorial key");
-        cap(app,"UP");ok(app.model().fullResult().contains("120"),"ES replay latest");
+        cap(app,"UP");ok(app.model().fullResult().contains("1/4")||app.model().fullResult().contains("0.25"),"ES prior result");
+        cap(app,"AC","UP");ok(app.model().fullResult().contains("120"),"ES replay latest from clear");
         paint(app,output,"02-scientific-classic");
         for(CalculatorProfile type:new CalculatorProfile[]{CalculatorProfile.DJ_120D,CalculatorProfile.MJ_12D}){
             select(app,type);var commercial=app.commercialFace();

@@ -15,11 +15,11 @@ public class ResponsiveDesktopRegression {
    var all=new java.util.ArrayList<AbstractButton>();CompactKeyAudit.keys(q,all);
    ok(all.size()==(p==CalculatorProfile.DJ_120D?35:33),"all physical business buttons");
    for(var b:all)ok(frac(b)==1.0&&b.getHeight()>=6,b.getName()+" "+w+"×"+h+" tape="+tape+" "+b.getBounds());
-   for(String k:new String[]{"AC","7","2","÷","2","=","▲"})clickButton(find(q,"arcmath.business.key."+k,null));
+   for(String k:new String[]{"AC","GT","GT","AC","7","2","÷","2","=","▲"})clickButton(find(q,"arcmath.business.key."+k,null));
    ok(q.calculator().value().intValue()==36&&q.calculator().reviewIndex()>=0,"72÷2 and review");
-   for(String k:new String[]{"AC","9","9","9","9","9","9","9","9","9","9","9","9","="})clickButton(find(q,"arcmath.business.key."+k,null));
+   for(String k:new String[]{"AC","GT","GT","AC","9","9","9","9","9","9","9","9","9","9","9","9","="})clickButton(find(q,"arcmath.business.key."+k,null));
    layout(app.studioRoot());
-   ok(q.lcdText().contains("999"),"long value updates LCD with tape="+tape);
+   ok(!q.calculator().error()&&q.calculator().value().compareTo(new java.math.BigDecimal("999999999999"))==0&&q.lcdText().contains("999"),"long value updates LCD with tape="+tape);
   }
   q.setTapeVisible(false);
  }

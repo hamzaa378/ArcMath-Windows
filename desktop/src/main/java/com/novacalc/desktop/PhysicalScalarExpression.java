@@ -8,7 +8,7 @@ import java.util.regex.*;
 final class PhysicalScalarExpression {
     private static final Pattern TOKENS=Pattern.compile("(?:[0-9]+(?:\\.[0-9]*)?|\\.[0-9]+)(?:[Ee][+-]?[0-9]+)?|[A-Za-z_][A-Za-z_0-9]*");
     private static final String REG="abcdefxym";
-    private static final Set<String> FUNCTIONS=Set.of("sin","cos","tan","asin","acos","atan","sinh","cosh","tanh","asinh","acosh","atanh","sqrt","cbrt","ln","log","logb","abs","exp","floor","ceil","round","trunc","frac","sign","ncr","npr","ans","pi","root","pow","integral","derivative","sigma","pol","rec","rand");
+    private static final Set<String> FUNCTIONS=Set.of("sin","cos","tan","asin","acos","atan","sinh","cosh","tanh","asinh","acosh","atanh","sqrt","cbrt","ln","log","logb","abs","exp","floor","ceil","round","trunc","frac","sign","ncr","npr","ans","pi","root","pow","integral","derivative","sigma","pol","rec","rand","rnd","ranint","intg","diff","logab","logtwo","nroot","mixed","fact","arg","conj","re","im","angledeg","anglegrad","anglerad");
     private PhysicalScalarExpression(){}
     static boolean register(String s){return s.length()==1&&REG.contains(s.toLowerCase(Locale.ROOT));}
     static String normalize(String source){

@@ -1,6 +1,6 @@
-# ArcMath Studio: Desktop v4.26.22
+# ArcMath Studio: Desktop v4.26.23
 
-ArcMath Studio is a Java Swing calculator for Windows and Linux, with five profiles and one complete desktop source tree. v4.26.22 adds a four-profile calculator parity audit, contextual menus and memory fixes, large-key desktop touch view, and a clearer Advanced task browser. See the [release report](docs/RELEASE_4.26.22.md). v4.26.21 improves physical menu and prompt fidelity, particularly Scientific Classic. See the [menu parity report](docs/RELEASE_4.26.21.md). v4.26.20 keeps the responsive desktop improvements and corrects quadratic Statistics estimates, CW settings feedback and reset behavior, and MJ-12D idle shutoff. See the [v4.26.20 release notes](docs/RELEASE_4.26.20.md), the earlier [responsive update](docs/RESPONSIVE_DESKTOP_UPDATE.md), and the [Equivalence Fix report](docs/EQUIVALENCE_FIX_RELEASE.md). The Swing build does not require a mobile SDK.
+ArcMath Studio is a Java Swing calculator for Windows and Linux, with five profiles and one complete desktop source tree. v4.26.23 extends physical-calculator equivalence, spreadsheet/table entry, precision, LCD artwork, responsive layouts and installable desktop packaging. See [this release](docs/RELEASE_4.26.23.md). v4.26.22 adds a four-profile calculator parity audit, contextual menus and memory fixes, large-key desktop touch view, and a clearer Advanced task browser. See the [release report](docs/RELEASE_4.26.22.md). v4.26.21 improves physical menu and prompt fidelity, particularly Scientific Classic. See the [menu parity report](docs/RELEASE_4.26.21.md). v4.26.20 keeps the responsive desktop improvements and corrects quadratic Statistics estimates, CW settings feedback and reset behavior, and MJ-12D idle shutoff. See the [v4.26.20 release notes](docs/RELEASE_4.26.20.md), the earlier [responsive update](docs/RESPONSIVE_DESKTOP_UPDATE.md), and the [Equivalence Fix report](docs/EQUIVALENCE_FIX_RELEASE.md). The Swing build does not require a mobile SDK.
 
 ![ArcMath Studio desktop preview](docs/desktop-preview.png)
 
@@ -58,21 +58,21 @@ After building, launch with an isolated state directory to avoid modifying an ex
 Windows:
 
 ```powershell
-java "-Darcmath.userDataDir=$PWD\hf10-user-data" -jar .\desktop\dist\ArcMathStudio-Desktop-v4.26.19.jar
+java "-Darcmath.userDataDir=$PWD\hf10-user-data" -jar .\desktop\dist\ArcMathStudio-Desktop-v4.26.23.jar
 ```
 
 Linux:
 
 ```bash
-java "-Darcmath.userDataDir=$PWD/hf10-user-data" -jar desktop/dist/ArcMathStudio-Desktop-v4.26.19.jar
+java "-Darcmath.userDataDir=$PWD/hf10-user-data" -jar desktop/dist/ArcMathStudio-Desktop-v4.26.23.jar
 ```
 
 The convenience launch scripts `scripts/run_desktop.bat` and `scripts/run_desktop.sh` use the normal installed application's state location unless an isolated JVM property is supplied by a direct Java invocation.
 
 ## Packaging (optional)
 
-- Windows app image: `powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\package_windows.ps1 -ImageOnly`. Omit `-ImageOnly` to build the NSIS installer (requires NSIS 3). Installation can replace an existing installation; keep a verified backup first. The installer has not been rebuilt or installed on Windows for Stage 4A.
-- Linux self-contained portable archive: `bash scripts/package_linux.sh`. Requires `jpackage` and `xz`. Optional Debian package: `bash scripts/package_linux_deb.sh` (amd64, requires `dpkg-deb`). Native package generation is separate from the tested JAR build.
+- Windows app image: `powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\package_windows.ps1 -ImageOnly`. Omit `-ImageOnly` to build the NSIS installer (requires NSIS 3). Installation can replace an existing installation; keep a verified backup first. The v4.26.23 Windows installer was cross-built and payload-verified; native Windows installation remains untested.
+- Linux self-contained portable archive: `bash scripts/package_linux.sh`. Requires `jpackage` and `xz`. Optional Debian package: `bash scripts/package_linux_deb.sh` (amd64, requires `dpkg-deb`). The release includes bundled and system-Java Linux alternatives. See [installer instructions](docs/INSTALLERS.md) and [runtime notices](docs/THIRD_PARTY_RUNTIME_NOTICES.md).
 - Optional JavaFX adapter: set `JAVAFX_SDK_LIB` to a JavaFX SDK's `lib` directory and run `bash scripts/build_javafx.sh`. The adapter is not required for the default build and was not separately tested in Stage 4A.
 
 ## Repository layout
@@ -104,3 +104,10 @@ No license has been selected on the owner's behalf. Before publishing publicly o
 Choose **Settings → Large keys / touch view** or **Display → Toggle large keys / touch view**. The replica keeps its proportions; scroll to reach each key. LCD and Keys jump to their regions, Panels jumps to an Advanced side panel, and Fit returns to the ordinary window-fitting layout. OS single-pointer touch promoted to mouse input follows the same Swing event route. Physical touchscreen hardware and sensor-driven auto-rotation still require a real Windows device test.
 
 For the expanded regression suite, run `bash scripts/test_extended_parity_audit.sh /absolute/path/to/captures` after building with Java 17+.
+
+### Desktop installation
+
+See [Desktop installers and compatibility](docs/INSTALLERS.md) for packaged
+Windows and Linux builds, portable alternatives, and the native verification
+limits. Windows 10/11 x64 are the primary targets; older Windows support is
+best-effort, not a native compatibility certification.
